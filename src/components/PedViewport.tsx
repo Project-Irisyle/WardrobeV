@@ -178,15 +178,15 @@ export const PedViewport: React.FC<PedViewportProps> = ({
     shadowMesh.receiveShadow = true;
     scene.add(shadowMesh);
 
-    // 5. Balanced Studio PBR Lighting Rig (preserves normal-map folds and fabric depth)
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.42);
+    // 5. Balanced Studio PBR Lighting Rig (matte fabric/skin shading with crisp normal detail)
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.55);
     scene.add(ambientLight);
 
-    const hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x333340, 0.55);
+    const hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x3b3b48, 0.65);
     scene.add(hemiLight);
 
     // Front-Right Key Light
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.85);
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
     keyLight.position.set(2.2, 2.6, 3.2);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.width = 2048;
@@ -195,17 +195,17 @@ export const PedViewport: React.FC<PedViewportProps> = ({
     scene.add(keyLight);
 
     // Front-Left Fill Light
-    const fillLight = new THREE.DirectionalLight(0xe2e8f0, 0.9);
+    const fillLight = new THREE.DirectionalLight(0xe2e8f0, 0.65);
     fillLight.position.set(-2.2, 1.6, 2.6);
     scene.add(fillLight);
 
-    // Back-Top Rim Light (shoulders & silhouette)
-    const rimLight = new THREE.DirectionalLight(0xdbeafe, 1.05);
+    // Back-Top Rim Light (subtle silhouette separation)
+    const rimLight = new THREE.DirectionalLight(0xdbeafe, 0.55);
     rimLight.position.set(0, 2.4, -3.5);
     scene.add(rimLight);
 
     // Subtle Lower Bounce Light (feet, boots, and pants)
-    const groundBounce = new THREE.DirectionalLight(0xffffff, 0.35);
+    const groundBounce = new THREE.DirectionalLight(0xffffff, 0.22);
     groundBounce.position.set(0, -2.0, 2.5);
     scene.add(groundBounce);
 
@@ -419,10 +419,10 @@ export const PedViewport: React.FC<PedViewportProps> = ({
         const mat = new THREE.MeshStandardMaterial({
           map: showTextures ? tex : null,
           normalMap: normTex,
-          normalScale: new THREE.Vector2(1, -1),
+          normalScale: new THREE.Vector2(0.85, -0.85),
           color: showTextures && tex ? 0xffffff : (gender === 'female' ? 0xd1b49e : 0xbfa089),
-          roughness: 0.78,
-          metalness: 0.04,
+          roughness: 0.95,
+          metalness: 0.0,
           wireframe: isWireframe,
           side: THREE.DoubleSide,
         });
@@ -550,10 +550,10 @@ export const PedViewport: React.FC<PedViewportProps> = ({
             const mat = new THREE.MeshStandardMaterial({
               map: showTextures ? clothTex : null,
               normalMap: clothNorm,
-              normalScale: new THREE.Vector2(1, -1),
+              normalScale: new THREE.Vector2(0.85, -0.85),
               color: showTextures && clothTex ? 0xffffff : 0x3b82f6,
-              roughness: 0.72,
-              metalness: 0.04,
+              roughness: 0.92,
+              metalness: 0.0,
               wireframe: isWireframe,
               side: THREE.DoubleSide,
             });
