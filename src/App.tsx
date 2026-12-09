@@ -68,6 +68,22 @@ export function App() {
 
 let logCounter = 0;
 
+/** Narrowest the centre editor may get before the side panels give way. */
+const MIN_EDITOR_WIDTH = 360;
+
+/** Fit the list and viewport widths into the window, shrinking the viewport first. */
+function fitPanes(windowWidth: number, list: number, view: number): [number, number] {
+  let over = list + view + MIN_EDITOR_WIDTH + 8 - windowWidth; // 8: the two dividers
+  if (over <= 0) return [list, view];
+  if (view > 0) {
+    const cut = Math.min(over, Math.max(0, view - 220));
+    view -= cut;
+    over -= cut;
+  }
+  if (over > 0) list -= Math.min(over, Math.max(0, list - 180));
+  return [list, view];
+}
+
 /** `initialItems` is only used by tests / layout checks; the app starts empty. */
 export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] } = {}) {
   const [items, setItemsState] = useState<ClothItem[]>(initialItems);
@@ -131,6 +147,14 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
   const viewPane = usePaneSize('viewport', 380, 260, 1000);
   const logPane = usePaneSize('log', 120, 48, 520);
   const [logOpen, setLogOpen] = useState(true);
+  // Saved sizes can add up to more than a smaller window: shrink the side panels (viewport
+  // first) so the editor always keeps a usable width, without changing the saved sizes.
+  const [windowSize, setWindowSize] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }));
+  useEffect(() => {
+    const onResize = () => setWindowSize({ w: window.innerWidth, h: window.innerHeight });
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
   const [busy, setBusy] = useState<string | null>(null);
   const withBusy = async <T,>(label: string, fn: () => Promise<T>): Promise<T> => {
     setBusy(label);
@@ -944,9 +968,12 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     commitItems((latest) => latest.map((item) => (item.id === id ? { ...item, drawable_index: newIndex } : item)));
   };
 
+  // Shift-click / Shift+arrow ranges extend from the last plain or Ctrl click.
+  const rangeAnchorRef = useRef<string | null>(null);
   const handleListSelect = (id: string, mode: SelectMode, orderedIds: string[]) => {
     const item = items.find((i) => i.id === id);
     if (!item) return;
+    if (mode !== 'range') rangeAnchorRef.current = id;
     if (mode === 'single') {
       setSelectedIds(new Set());
     } else if (mode === 'toggle') {
@@ -958,11 +985,13 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
         return next;
       });
     } else {
-      const anchor = selectedId ? orderedIds.indexOf(selectedId) : -1;
+      const anchorId = rangeAnchorRef.current ?? selectedId;
+      const anchor = anchorId ? orderedIds.indexOf(anchorId) : -1;
       const end = orderedIds.indexOf(id);
       const [from, to] = anchor < 0 ? [end, end] : [Math.min(anchor, end), Math.max(anchor, end)];
       setSelectedIds(new Set(orderedIds.slice(from, to + 1)));
-      setSelectedId(id); // keep focus on the clicked item without moving the anchor logic
+      if (anchor < 0) rangeAnchorRef.current = id;
+      handleSelectItem(item); // focus moves; the anchor stays
       return;
     }
     handleSelectItem(item);
@@ -985,6 +1014,10 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     setSelectedIds(new Set());
     addLog(`Removed ${ids.size} drawable(s) from the project.`, 'info');
   };
+
+  const viewportDocked = is3DPreviewOpen && !is3DPreviewPoppedOut;
+  const [listWidth, viewWidth] = fitPanes(windowSize.w, listPane.size, viewportDocked ? viewPane.size : 0);
+  const logHeight = Math.max(48, Math.min(logPane.size, windowSize.h - 320));
 
   // ---- Keyboard shortcuts: Ctrl+O (open), Ctrl+3 (3D view), F11 (pop-out 3D)
   const shortcutsRef = useRef({
@@ -1079,7 +1112,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
         />
       ) : (
       <div className="flex-1 flex overflow-hidden relative min-h-0">
-        <div style={{ width: listPane.size }} className="shrink-0 h-full">
+        <div style={{ width: listWidth }} className="shrink-0 h-full">
           <DrawableList
             items={displayedItems}
             hasProject={hasProject}
@@ -1110,7 +1143,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
             onFilterModeChange={setFilterMode}
           />
         </div>
-        <ResizeHandle axis="x" size={listPane.size} onResize={listPane.setSize} onReset={listPane.reset} />
+        <ResizeHandle axis="x" size={listWidth} onResize={listPane.setSize} onReset={listPane.reset} />
 
         <div className="flex-1 min-w-0 h-full">
           <InspectorPanel
@@ -1126,10 +1159,10 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
           />
         </div>
 
-        {is3DPreviewOpen && !is3DPreviewPoppedOut && (
+        {viewportDocked && (
           <>
-            <ResizeHandle axis="x" size={viewPane.size} onResize={viewPane.setSize} onReset={viewPane.reset} direction={-1} />
-            <div style={{ width: viewPane.size }} className="shrink-0 h-full">
+            <ResizeHandle axis="x" size={viewWidth} onResize={viewPane.setSize} onReset={viewPane.reset} direction={-1} />
+            <div style={{ width: viewWidth }} className="shrink-0 h-full">
               <PedViewport
                 selectedItem={selectedItem}
                 selectedTextureIndex={activeTextureIndex}
@@ -1164,14 +1197,14 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
         />
       )}
 
-      {logOpen && <ResizeHandle axis="y" size={logPane.size} onResize={logPane.setSize} onReset={logPane.reset} direction={-1} />}
+      {logOpen && <ResizeHandle axis="y" size={logHeight} onResize={logPane.setSize} onReset={logPane.reset} direction={-1} />}
       <div className={logOpen ? '' : 'border-t border-[#333338]'}>
         <ConsoleLog
           logs={logs}
           onClearLogs={() => setLogs([])}
           isOpen={logOpen}
           onToggle={() => setLogOpen(!logOpen)}
-          height={logPane.size}
+          height={logHeight}
         />
       </div>
       <StatusBar

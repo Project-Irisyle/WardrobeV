@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Brush, ChevronDown, ChevronRight, Copy, FolderOpen, Glasses, Hash, Search, Shirt, Trash2, UserPlus, Users } from 'lucide-react';
 import { ClothItem, PedGender, SLOT_INFO } from '../types/cloth';
 import { ContextMenuEntry } from './ContextMenu';
@@ -99,6 +99,31 @@ export const DrawableList: React.FC<DrawableListProps> = ({
     return ids;
   }, [groups, collapsed]);
 
+  // Keyboard: Up / Down / Home / End move the selection, with Shift to extend it.
+  const listRef = useRef<HTMLDivElement>(null);
+  const onListKeyDown = (e: React.KeyboardEvent) => {
+    if (orderedIds.length === 0) return;
+    const cur = selectedId ? orderedIds.indexOf(selectedId) : -1;
+    let next: number;
+    if (e.key === 'ArrowDown') next = cur < 0 ? 0 : Math.min(orderedIds.length - 1, cur + 1);
+    else if (e.key === 'ArrowUp') next = cur < 0 ? orderedIds.length - 1 : Math.max(0, cur - 1);
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = orderedIds.length - 1;
+    else if (e.key === 'Delete' && (selectedId || selectedIds.size > 0)) {
+      e.preventDefault();
+      onRemove();
+      return;
+    } else return;
+    e.preventDefault();
+    onSelect(orderedIds[next], e.shiftKey ? 'range' : 'single', orderedIds);
+  };
+  useEffect(() => {
+    if (!selectedId) return;
+    listRef.current
+      ?.querySelector(`[data-item-id="${CSS.escape(selectedId)}"]`)
+      ?.scrollIntoView({ block: 'nearest' });
+  }, [selectedId]);
+
   const removeCount = selectedIds.size > 0 ? selectedIds.size : selectedId ? 1 : 0;
   const chip = (mode: FilterMode, label: string, active: string) => (
     <button
@@ -137,7 +162,12 @@ export const DrawableList: React.FC<DrawableListProps> = ({
       </div>
 
       {/* List */}
-      <div className="flex-1 overflow-y-auto py-1 select-none">
+      <div
+        ref={listRef}
+        tabIndex={0}
+        onKeyDown={onListKeyDown}
+        className="flex-1 overflow-y-auto py-1 select-none focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[#3b82f6]/60"
+      >
         {!hasProject ? (
           <div className="p-4 text-center text-[#71717a] space-y-3">
             <p className="text-[11px] leading-relaxed">Create or open a WardrobeV project before importing clothing assets.</p>
@@ -187,6 +217,7 @@ export const DrawableList: React.FC<DrawableListProps> = ({
                             return (
                               <div
                                 key={item.id}
+                                data-item-id={item.id}
                                 onClick={(e) => onSelect(item.id, e.shiftKey ? 'range' : e.ctrlKey || e.metaKey ? 'toggle' : 'single', orderedIds)}
                                 onContextMenu={(e) => {
                                   e.preventDefault();
