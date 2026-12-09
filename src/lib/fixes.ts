@@ -26,6 +26,15 @@ export interface FixContext {
   textureFormat?: string;
   /** Active project root directory (writes optimised copies into `<projectDir>/Cache/drawables`). */
   projectDir?: string | null;
+  /** Called while images are converted to .ytd files, and with null when they are done. */
+  onImportProgress?: (progress: ImportProgress | null) => void;
+}
+
+/** Image conversion progress: `done` of `total` images finished, `name` is in progress. */
+export interface ImportProgress {
+  done: number;
+  total: number;
+  name: string;
 }
 
 export interface FixAction {
@@ -101,30 +110,44 @@ export const isTextureFile = (path: string) => /\.ytd$/i.test(path) || IMAGE_FIL
  */
 export async function importTextureFiles(ctx: FixContext, paths: string[]): Promise<string[]> {
   const out: string[] = [];
-  for (const p of paths) {
-    if (/\.ytd$/i.test(p)) {
-      out.push(p);
-      continue;
+  const total = paths.filter((p) => IMAGE_FILE.test(p)).length;
+  let done = 0;
+  try {
+    for (const p of paths) {
+      if (/\.ytd$/i.test(p)) {
+        out.push(p);
+        continue;
+      }
+      if (!IMAGE_FILE.test(p)) {
+        ctx.log(`Skipped ${fileName(p)}: use a .ytd, .png, .jpg, .dds, .tga or .bmp file.`, 'warn');
+        continue;
+      }
+      ctx.onImportProgress?.({ done, total, name: fileName(p) });
+      out.push(...(await importImage(ctx, p)));
+      done++;
     }
-    if (!IMAGE_FILE.test(p)) {
-      ctx.log(`Skipped ${fileName(p)}: use a .ytd, .png, .jpg, .dds, .tga or .bmp file.`, 'warn');
-      continue;
-    }
-    try {
-      const gen = await tauriInvoke<GeneratedTexture>('import_image_texture', {
-        path: p,
-        maxDim: ctx.maxDim ?? OPTIMISE_MAX_DIM,
-        format: ctx.textureFormat ?? 'bc7',
-        projectDir: ctx.projectDir ?? null,
-      });
-      const t = gen.textures[0];
-      ctx.log(`Imported ${fileName(p)}${t ? `: ${t.width}x${t.height} ${t.format}, ${t.mip_levels} mips` : ''}`, 'success');
-      out.push(gen.path);
-    } catch (err) {
-      ctx.log(`Could not import ${fileName(p)}: ${String(err)}`, 'error');
-    }
+  } finally {
+    if (total > 0) ctx.onImportProgress?.(null);
   }
   return out;
+}
+
+/** Convert one image; returns the new .ytd path, or nothing when it failed (logged). */
+async function importImage(ctx: FixContext, p: string): Promise<string[]> {
+  try {
+    const gen = await tauriInvoke<GeneratedTexture>('import_image_texture', {
+      path: p,
+      maxDim: ctx.maxDim ?? OPTIMISE_MAX_DIM,
+      format: ctx.textureFormat ?? 'bc7',
+      projectDir: ctx.projectDir ?? null,
+    });
+    const t = gen.textures[0];
+    ctx.log(`Imported ${fileName(p)}${t ? `: ${t.width}x${t.height} ${t.format}, ${t.mip_levels} mips` : ''}`, 'success');
+    return [gen.path];
+  } catch (err) {
+    ctx.log(`Could not import ${fileName(p)}: ${String(err)}`, 'error');
+    return [];
+  }
 }
 
 /**

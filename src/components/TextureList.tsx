@@ -3,7 +3,7 @@ import { ImageOff, Loader2 } from 'lucide-react';
 import { ClothTexture } from '../types/cloth';
 import { getThumbnail } from '../lib/thumbnails';
 import { useFileDrag } from '../lib/fileDrop';
-import { isTextureFile } from '../lib/fixes';
+import { ImportProgress, isTextureFile } from '../lib/fixes';
 
 export const formatSize = (bytes: number) => {
   const mb = bytes / (1024 * 1024);
@@ -72,6 +72,8 @@ interface TextureListProps {
   busyPath?: string | null;
   /** Files dropped from Explorer; `index` is the row they were dropped on, if any. */
   onDropFiles?: (drop: TextureDrop, index: number | null) => void;
+  /** Images being converted to .ytd files, or null. */
+  importing?: ImportProgress | null;
 }
 
 const RenameInput: React.FC<{ initial: string; placeholder: string; onDone: (v: string | null) => void }> = ({ initial, placeholder, onDone }) => {
@@ -120,6 +122,7 @@ export const TextureList: React.FC<TextureListProps> = ({
   onRenameEnd,
   busyPath,
   onDropFiles,
+  importing,
 }) => {
   const listRef = useRef<HTMLDivElement>(null);
   const anchorRef = useRef(activeIndex);
@@ -349,6 +352,26 @@ export const TextureList: React.FC<TextureListProps> = ({
           </div>
         );
       })}
+      {importing && (
+        <div className="sticky bottom-0 z-10 m-1 px-2 py-1.5 rounded border border-[#3b82f6]/60 bg-[#18233a]/95 text-[11px] text-[#e4e4e7] pointer-events-none">
+          <div className="flex items-center gap-2">
+            <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin text-[#60a5fa]" />
+            <span className="truncate">
+              Importing <span className="font-mono">{importing.name}</span>
+            </span>
+            {importing.total > 1 && (
+              <span className="ml-auto shrink-0 text-[#a1a1aa]">
+                {importing.done + 1} of {importing.total}
+              </span>
+            )}
+          </div>
+          {importing.total > 1 && (
+            <div className="mt-1 h-1 rounded bg-[#27272a] overflow-hidden">
+              <div className="h-full bg-[#3b82f6] transition-[width]" style={{ width: `${(importing.done / importing.total) * 100}%` }} />
+            </div>
+          )}
+        </div>
+      )}
       {fileDrop?.action.kind === 'add' && (
         <div className="sticky bottom-0 m-1 px-2 py-1.5 rounded border border-dashed border-[#3b82f6] bg-[#1d3557]/90 text-center text-[11px] text-white pointer-events-none">
           {fileDrop.action.label}

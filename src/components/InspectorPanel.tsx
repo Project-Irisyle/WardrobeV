@@ -42,6 +42,7 @@ import { TextureDrop, TextureList, formatSize } from './TextureList';
 import { tauriInvoke } from '../lib/tauri';
 import {
   FixContext,
+  ImportProgress,
   addTexturesTo,
   bakeLiveSource,
   convertTextureFormat,
@@ -223,7 +224,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   item,
   activeTextureIndex,
   onSelectTexture,
-  fixContext,
+  fixContext: baseFixContext,
   onChange,
   onUpdateSlotIndex,
   onRevealPath,
@@ -236,6 +237,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const [reports, setReports] = useState<TextureBudgetReport[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Images being converted to .ytd files (Add, Replace, drops), shown under the texture list.
+  const [importing, setImporting] = useState<ImportProgress | null>(null);
+  const fixContext: FixContext = { ...baseFixContext, onImportProgress: setImporting };
   // Selected texture rows (by index); the 3D preview shows activeTextureIndex.
   const [selectedTex, setSelectedTex] = useState<Set<number>>(new Set([activeTextureIndex]));
   const [renamingTex, setRenamingTex] = useState<number | null>(null);
@@ -726,6 +730,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         onRenameEnd={renameTexture}
         busyPath={busyPath}
         onDropFiles={dropFiles}
+        importing={importing}
       />
       <div className="flex flex-wrap items-center gap-0.5 px-1.5 py-1 border-t border-[#2d2d32]">
         <FooterButton icon={<Plus className="w-3.5 h-3.5" />} label="Add" onClick={() => run('add', () => addTexturesTo(fixContext, item.id))} disabled={busy !== null} />
