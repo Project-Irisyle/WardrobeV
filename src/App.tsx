@@ -18,7 +18,8 @@ import { UpdateModal } from './components/UpdateModal';
 import { ConfirmModal, DialogRequest } from './components/ConfirmModal';
 import { ContextMenu, ContextMenuEntry, ContextMenuState } from './components/ContextMenu';
 import { CreateProjectInput, ProjectSetupModal } from './components/ProjectSetupModal';
-import { PedViewport, LayeredSelection } from './components/PedViewport';
+import { PedViewport } from './components/LazyPedViewport';
+import type { LayeredSelection } from './components/PedViewport';
 import { StandaloneViewport } from './components/StandaloneViewport';
 import { isTauri, tauriInvoke } from './lib/tauri';
 import {

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { PedViewport, LayeredSelection } from './PedViewport';
+import { PedViewport } from './LazyPedViewport';
+import type { LayeredSelection } from './PedViewport';
 import { ClothItem, PedGender } from '../types/cloth';
 import { tauriInvoke } from '../lib/tauri';
 
