@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { X, Key, ShieldCheck, Download, Check, AlertCircle } from 'lucide-react';
 
 export interface GameStatus {
@@ -31,19 +31,27 @@ export const GameSetupModal: React.FC<GameSetupModalProps> = ({
   const [isExtracting, setIsExtracting] = useState(false);
   const [actionMessage, setActionMessage] = useState<{ text: string; error: boolean } | null>(null);
 
+  // Prefill with the detected / saved folder when the dialog opens, but never replace a
+  // folder the user has browsed to or typed (a status refresh would otherwise undo it).
+  const userEditedRef = useRef(false);
   useEffect(() => {
-    if (status?.game_path) {
-      setCustomPath(status.game_path);
-    }
-  }, [status]);
+    if (!isOpen) return;
+    userEditedRef.current = false;
+    setCustomPath(status?.game_path ?? '');
+    setActionMessage(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
+  useEffect(() => {
+    if (isOpen && !userEditedRef.current && status?.game_path) setCustomPath(status.game_path);
+  }, [isOpen, status?.game_path]);
 
   if (!isOpen) return null;
 
   const handleBrowse = async () => {
     const selected = await onSelectGameFolder();
     if (selected) {
+      userEditedRef.current = true;
       setCustomPath(selected);
-      onRefreshStatus();
     }
   };
 
@@ -94,7 +102,10 @@ export const GameSetupModal: React.FC<GameSetupModalProps> = ({
               <input
                 type="text"
                 value={customPath}
-                onChange={(e) => setCustomPath(e.target.value)}
+                onChange={(e) => {
+                  userEditedRef.current = true;
+                  setCustomPath(e.target.value);
+                }}
                 placeholder="e.g. E:\Games\SteamLibrary\steamapps\common\Grand Theft Auto V"
                 className="flex-1 bg-[#18181b] border border-[#333338] rounded px-2.5 py-1.5 text-white font-mono text-[11px] focus:outline-none focus:border-[#3b82f6]"
               />
