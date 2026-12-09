@@ -6,6 +6,18 @@ All notable changes to WardrobeV are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-09
+
+### Added
+
+- **Linked texture copies.** Right-click a texture and choose *Copy Texture*, or copy all of a
+  drawable's textures (from its right-click menu or the empty part of its texture list). Then
+  right-click another drawable, or the empty part of its texture list, and choose *Paste ... as
+  Linked Copies*. Replacing, optimizing, converting, reverting, baking or renaming any copy
+  changes all of them. Letters and file names stay per drawable, and each drawable still exports
+  its own file. Linked rows show the number of copies; *Unlink This Copy* makes one independent
+  again.
+
 ## [0.2.5] - 2026-12-09
 
 ### Added
@@ -162,7 +174,8 @@ All notable changes to WardrobeV are listed here. The format follows
 
 - First release.
 
-[Unreleased]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.5...HEAD
+[Unreleased]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.6...HEAD
+[0.2.6]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.2...v0.2.3
