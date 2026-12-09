@@ -31,6 +31,13 @@ jobs:
         with:
           workspaces: src-tauri
 
+      - name: Checkout CodeWalker.Core for rage_bridge
+        run: |
+          git init temp_codewalker
+          git -C temp_codewalker remote add origin https://github.com/dexyfex/CodeWalker.git
+          git -C temp_codewalker fetch --depth 1 origin 485d56bec00262ed7fa472261cce7bbc6202b96e
+          git -C temp_codewalker checkout FETCH_HEAD
+
       - name: Install frontend dependencies
         run: npm ci
 
