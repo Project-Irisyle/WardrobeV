@@ -4,6 +4,7 @@ pub mod game_extractor;
 pub mod git;
 pub mod grzy_converter;
 pub mod joaat;
+pub mod fast_dds;
 pub mod layered_image;
 pub mod optimizer;
 pub mod project_cache;

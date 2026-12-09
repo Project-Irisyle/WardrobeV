@@ -147,6 +147,9 @@ pub const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "dds", "tga", "bmp
 /// Build a single-texture .ytd from a PNG / JPG / DDS / TGA / BMP. The image is fitted to
 /// power-of-two sizes of at most `max_dim` and encoded as `format` with mipmaps; a DDS that
 /// is already game-ready is kept as it is. Writes `<stem>.ytd` into `cache_dir` when given.
+///
+/// BC7, BC3 and BC1 are compressed here (fast_dds); the bridge then only packs the DDS.
+/// Other formats, and anything the fast path cannot read, go through the bridge's encoder.
 pub fn import_image(path: &str, max_dim: u32, format: &str, cache_dir: Option<&Path>) -> Result<GeneratedTexture, String> {
     let stem = Path::new(path).file_stem().and_then(|s| s.to_str()).unwrap_or("texture");
     let out = match cache_dir {
@@ -154,7 +157,50 @@ pub fn import_image(path: &str, max_dim: u32, format: &str, cache_dir: Option<&P
         None => unique_name(stem, "ytd"),
     };
     let out_s = out.to_string_lossy().to_string();
-    generated(op(&["image-to-ytd", path, &out_s, stem, format, &max_dim.to_string()])?)
+    let max_s = max_dim.to_string();
+    let bridge = |input: &str| -> Result<GeneratedTexture, String> {
+        generated(op(&["image-to-ytd", input, &out_s, stem, format, &max_s])?)
+    };
+    let Some(fast) = super::fast_dds::Format::from_hint(format) else {
+        return bridge(path);
+    };
+
+    let is_dds = path.to_ascii_lowercase().ends_with(".dds");
+    let img = if is_dds {
+        // A game-ready DDS is packed as it is; any other is decoded by the bridge first.
+        let bytes = fs::read(path).map_err(|e| format!("{}: {}", path, e))?;
+        match super::fast_dds::dds_info(&bytes) {
+            Some((w, h, mips)) if w.is_power_of_two() && h.is_power_of_two() && mips > 1 && w.max(h) <= max_dim => {
+                return bridge(path);
+            }
+            _ => {}
+        }
+        let png = unique_name(stem, "png");
+        let png_s = png.to_string_lossy().to_string();
+        let decoded = op(&["image-to-png", path, &png_s]).and_then(|_| decode_image(&png_s));
+        let _ = fs::remove_file(&png);
+        match decoded {
+            Ok(img) => img,
+            Err(_) => return bridge(path),
+        }
+    } else {
+        match decode_image(path) {
+            Ok(img) => img,
+            Err(_) => return bridge(path),
+        }
+    };
+
+    let dds = super::fast_dds::encode_dds(&img, max_dim, fast)?;
+    let tmp = unique_name(stem, "dds");
+    fs::write(&tmp, dds).map_err(|e| e.to_string())?;
+    let result = bridge(&tmp.to_string_lossy());
+    let _ = fs::remove_file(&tmp);
+    result
+}
+
+fn decode_image(path: &str) -> Result<super::layered_image::Image, String> {
+    let img = image::open(path).map_err(|e| format!("{}: {}", path, e))?.to_rgba8();
+    Ok(super::layered_image::Image { width: img.width(), height: img.height(), rgba: img.into_raw() })
 }
 
 /// Bake a PSD / PDN live source into a new .ytd. With an existing `.ytd` to replace, its
