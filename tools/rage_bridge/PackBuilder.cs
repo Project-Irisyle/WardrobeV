@@ -461,6 +461,14 @@ public static class PackBuilder
         return sb.ToString();
     }
 
+    /// <summary>Text safe inside an XML comment: one line, no "--", no trailing "-".</summary>
+    private static string XmlComment(string s)
+    {
+        var flat = string.Join(" ", (s ?? "").Split(new[] { '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries));
+        while (flat.Contains("--")) flat = flat.Replace("--", "- -");
+        return flat.TrimEnd('-').Trim();
+    }
+
     private static string F(float v) => v.ToString("0.000000", System.Globalization.CultureInfo.InvariantCulture);
 
     private static string ShopZone(string zone) => zone switch
@@ -516,7 +524,7 @@ public static class PackBuilder
             {
                 var preset = $"{t.TxdName}_{(g == "female" ? "F" : "M")}";
                 presets.AppendLine("    <Item>");
-                presets.AppendLine($"      <!-- {System.Security.SecurityElement.Escape(t.Label)} -->");
+                presets.AppendLine($"      <!-- {XmlComment(t.Label)} -->");
                 presets.AppendLine($"      <uvPos x=\"{F(uvX)}\" y=\"{F(uvY)}\" />");
                 presets.AppendLine($"      <scale x=\"{F(scX)}\" y=\"{F(scY)}\" />");
                 presets.AppendLine($"      <rotation value=\"{F(t.Rotation)}\" />");
