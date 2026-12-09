@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FolderOpen, ArrowUpDown, Download, CheckCircle, Eye, ExternalLink, Wand2, Shirt, Feather } from 'lucide-react';
+import { FolderOpen, ArrowUpDown, Download, CheckCircle, Eye, ExternalLink, Wand2, Shirt, Feather, FolderGit2 } from 'lucide-react';
 import { WardrobeVLogo } from './WardrobeVLogo';
 
 export type Workspace = 'clothing' | 'tattoos';
@@ -36,6 +36,7 @@ interface MenuBarProps {
   onExportDLC: () => void;
   onOpenJoaat: () => void;
   onOpenGameSetup: () => void;
+  onOpenGit: () => void;
   onOpenSettings: () => void;
   onCloseProject: () => void;
   conflictCount: number;
@@ -83,6 +84,7 @@ export const MenuBar: React.FC<MenuBarProps> = (p) => {
         'separator',
         { label: 'JOAAT Hash Calculator', onClick: p.onOpenJoaat },
         { label: 'GTA V Setup & Base Ped Extraction', onClick: p.onOpenGameSetup },
+        { label: 'Project Git Version Control...', onClick: p.onOpenGit, disabled: !p.hasProject },
         'separator',
         { label: 'Settings...', onClick: p.onOpenSettings },
       ],
@@ -218,6 +220,16 @@ export const MenuBar: React.FC<MenuBarProps> = (p) => {
           <button onClick={p.onExport} className="flex items-center gap-1.5 px-3 py-1 bg-[#2563eb] hover:bg-[#1d4ed8] text-white rounded text-[12px] font-medium">
             <Download className="w-3.5 h-3.5" />
             <span>Export</span>
+          </button>
+
+          <button
+            onClick={p.onOpenGit}
+            disabled={!p.hasProject}
+            title={p.hasProject ? 'Project Git Version Control' : 'Create or open a project first'}
+            className={`${btn} disabled:opacity-40 disabled:cursor-not-allowed`}
+          >
+            <FolderGit2 className="w-3.5 h-3.5 text-[#a1a1aa]" />
+            <span>Git</span>
           </button>
 
           {p.workspace === 'clothing' && (

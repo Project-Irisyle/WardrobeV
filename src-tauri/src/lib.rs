@@ -562,6 +562,26 @@ async fn get_drawable_mesh(ydd_path: String, ytd_path: Option<String>) -> Result
 }
 
 #[tauri::command]
+fn git_status(project_dir: String) -> cloth::git::GitStatus {
+    cloth::git::status(Path::new(&project_dir))
+}
+
+#[tauri::command]
+fn git_init(project_dir: String, track_cache_binaries: bool) -> Result<cloth::git::GitStatus, String> {
+    cloth::git::init_repo(Path::new(&project_dir), track_cache_binaries)
+}
+
+#[tauri::command]
+fn git_commit(project_dir: String, message: String) -> Result<cloth::git::GitStatus, String> {
+    cloth::git::commit_all(Path::new(&project_dir), &message)
+}
+
+#[tauri::command]
+fn git_restore_file(project_dir: String, commit_hash: String, rel_file: String) -> Result<cloth::git::GitStatus, String> {
+    cloth::git::restore_file_at(Path::new(&project_dir), &commit_hash, &rel_file)
+}
+
+#[tauri::command]
 fn get_app_settings() -> AppSettings {
     settings::load()
 }
@@ -657,7 +677,11 @@ pub fn run() {
             get_app_settings,
             save_app_settings,
             clear_app_cache,
-            check_missing_tattoos
+            check_missing_tattoos,
+            git_status,
+            git_init,
+            git_commit,
+            git_restore_file
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

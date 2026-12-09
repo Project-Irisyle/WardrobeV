@@ -13,6 +13,7 @@ import { ExportModal } from './components/ExportModal';
 import { JoaatModal } from './components/JoaatModal';
 import { GameSetupModal, GameStatus } from './components/GameSetupModal';
 import { SettingsModal } from './components/SettingsModal';
+import { GitModal } from './components/GitModal';
 import { ConfirmModal, DialogRequest } from './components/ConfirmModal';
 import { CreateProjectInput, ProjectSetupModal } from './components/ProjectSetupModal';
 import { PedViewport } from './components/PedViewport';
@@ -138,6 +139,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
   const [isJoaatModalOpen, setIsJoaatModalOpen] = useState(false);
   const [isGameSetupModalOpen, setIsGameSetupModalOpen] = useState(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
+  const [isGitModalOpen, setIsGitModalOpen] = useState(false);
   const [appSettings, setAppSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
   const [dialog, setDialog] = useState<DialogRequest | null>(null);
   const [gameStatus, setGameStatus] = useState<GameStatus | null>(null);
@@ -851,6 +853,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
         onExportDLC={() => openExport('singleplayer_dlc')}
         onOpenJoaat={() => setIsJoaatModalOpen(true)}
         onOpenGameSetup={() => setIsGameSetupModalOpen(true)}
+        onOpenGit={() => setIsGitModalOpen(true)}
         onOpenSettings={() => setIsSettingsModalOpen(true)}
         onCloseProject={handleCloseProject}
         conflictCount={conflictCount}
@@ -1019,6 +1022,20 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
         onOpenProject={handleOpenProject}
         onOpenRecent={openProjectAt}
         onBrowseFolder={handleBrowseFolder}
+      />
+
+      <GitModal
+        isOpen={isGitModalOpen}
+        projectDir={projectDir}
+        projectFileName={projectPath ? projectPath.split(/[\\/]/).pop() ?? null : null}
+        trackCacheBinaries={appSettings.git_track_cache_binaries}
+        onClose={() => setIsGitModalOpen(false)}
+        onSaveProjectFirst={handleSaveProject}
+        onReloadProject={async () => {
+          if (projectPath) await openProjectAt(projectPath);
+        }}
+        onConfirm={askConfirm}
+        onLog={addLog}
       />
 
       <ConfirmModal dialog={dialog} onDone={() => setDialog(null)} />
