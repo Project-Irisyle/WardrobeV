@@ -480,9 +480,6 @@ pub struct ExportRequest {
     pub target_folder: String,
     pub pack_name: String,
     pub format: ExportFormat,
-    /// FiveM only: add the in-game Clothing Inspector menu (/clothinspector).
-    #[serde(default)]
-    pub include_inspector: bool,
     /// When true, export into v1/, v2/, ... subfolders inside the destination (auto-migrating an existing direct export to v1/).
     #[serde(default)]
     pub versioning: bool,

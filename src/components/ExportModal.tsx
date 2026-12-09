@@ -54,7 +54,6 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [packName, setPackName] = useState(settings.pack_name);
   const [targetFolder, setTargetFolder] = useState(settings.target_folder);
   const [format, setFormat] = useState<ExportFormat>(initialFormat);
-  const [includeInspector, setIncludeInspector] = useState(settings.include_inspector);
   const [versioning, setVersioning] = useState(Boolean(settings.export_versioning));
   const [exportDestination, setExportDestination] = useState(settings.export_destination || settings.pack_name);
 
@@ -63,7 +62,6 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     setFormat(initialFormat);
     setPackName(settings.pack_name);
     setTargetFolder(settings.target_folder);
-    setIncludeInspector(settings.include_inspector);
     setVersioning(Boolean(settings.export_versioning));
     setExportDestination(settings.export_destination || settings.pack_name);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -88,7 +86,6 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       pack_name: cleanName,
       target_folder: targetFolder.trim(),
       format,
-      include_inspector: includeInspector && format === 'five_m_resource',
       versioning,
       export_destination: sanitizePackName(exportDestination) || cleanName,
     });
@@ -188,18 +185,6 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               </span>
             </span>
           </label>
-
-          {format === 'five_m_resource' && (
-            <label className="flex items-start gap-2 text-[11px] text-[#d4d4d8] cursor-pointer">
-              <input type="checkbox" checked={includeInspector} onChange={(e) => setIncludeInspector(e.target.checked)} className="mt-0.5" />
-              <span>
-                Include Clothing Inspector
-                <span className="block text-[10px] text-[#71717a]">
-                  In-game menu (/clothinspector) listing every cloth and tattoo in this pack. Remove it for production servers.
-                </span>
-              </span>
-            </label>
-          )}
 
           {tattooCount > 0 && !tattoosSupported && (
             <div className="text-[11px] text-amber-300 bg-[#2a2415] border border-amber-900/60 rounded p-2">

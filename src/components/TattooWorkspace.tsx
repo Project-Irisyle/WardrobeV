@@ -158,7 +158,7 @@ export const TattooWorkspace: React.FC<TattooWorkspaceProps> = ({
           {tattoos.length === 0 && (
             <div className="p-3 text-[11px] text-[#71717a] leading-relaxed">
               Add PNG/JPG designs (transparent PNGs work best). They are built into the FiveM or alt:V pack as a tattoo collection
-              and appear in the in-game Clothing Inspector.
+              that can be applied in game with the decoration natives.
             </div>
           )}
           {tattoos.map((t) => (
@@ -287,7 +287,7 @@ export const TattooWorkspace: React.FC<TattooWorkspaceProps> = ({
               <Placement tattoo={selected} onChange={(p) => patch(selected.id, p)} />
               <p className="text-[10px] text-[#71717a] leading-relaxed">
                 Position and size are written as the overlay's uvPos and scale within the chosen zone. The square is that zone's
-                texture space, not a picture of the body, so check the result in game with the Clothing Inspector and adjust.
+                texture space, not a picture of the body, so check the result in game and adjust.
               </p>
             </div>
           </div>

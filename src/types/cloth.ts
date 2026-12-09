@@ -232,7 +232,6 @@ export interface ExportRequest {
   target_folder: string;
   pack_name: string;
   format: ExportFormat;
-  include_inspector: boolean;
   versioning?: boolean;
   export_destination?: string;
   project_name?: string;
@@ -317,7 +316,6 @@ export interface ProjectSettings {
   pack_name: string;
   target_folder: string;
   format: ExportFormat;
-  include_inspector: boolean;
   export_versioning?: boolean;
   export_destination?: string;
 }

@@ -51,7 +51,6 @@ const DEFAULT_SETTINGS: ProjectSettings = {
   pack_name: 'addon_cloth_pack',
   target_folder: '',
   format: 'five_m_resource',
-  include_inspector: false,
   export_versioning: false,
   export_destination: 'addon_cloth_pack',
 };
@@ -884,7 +883,6 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
       pack_name: req.pack_name,
       target_folder: req.target_folder,
       format: req.format,
-      include_inspector: req.include_inspector,
       export_versioning: req.versioning,
       export_destination: req.export_destination,
     });

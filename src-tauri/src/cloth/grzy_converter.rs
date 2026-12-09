@@ -346,7 +346,6 @@ pub fn convert_grzy_project(grzy_json_path: &Path, new_root_dir: &Path) -> Resul
             "pack_name": pack_name,
             "target_folder": exports_dir.to_string_lossy().to_string(),
             "format": ExportFormat::FiveMResource,
-            "include_inspector": false,
             "export_versioning": false,
             "export_destination": pack_name,
         }),

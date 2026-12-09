@@ -48,7 +48,6 @@
 
 ### Multi-Platform Export
 - **FiveM**: Generates `fxmanifest.lua`, per-ped shop `.meta`, binary `.ymt`, organized `stream/[male|female]/<component>/` assets, first-person alternates (`PED_FIRST_PERSON_ALTERNATE_DATA`), and tattoo overlays (`PED_OVERLAY_FILE`, `TATTOO_SHOP_DLC_FILE`).
-  - **Optional In-Game Clothing Inspector**: Adds `/clothinspector` to browse and equip every drawable, texture variation, and tattoo in your pack in-game using FiveM's collection natives.
 - **alt:V**: Generates `resource.toml`, `stream.toml`, `stream/<pack>_<gender>.rpf/` folders, and tattoos.
 - **Singleplayer**: Builds a ready-to-install `dlc.rpf` with `content.xml`, `setup2.xml`, metadata, and per-gender RPFs.
 - **Folders**: Exports cleanly renamed files only.

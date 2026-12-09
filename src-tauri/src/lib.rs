@@ -428,7 +428,6 @@ fn create_project_workspace(
             "pack_name": safe,
             "target_folder": root.join("Exports").to_string_lossy().to_string(),
             "format": format,
-            "include_inspector": false,
             "export_versioning": export_versioning,
             "export_destination": safe,
         }),

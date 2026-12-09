@@ -69,7 +69,6 @@ pub struct BuildPackRequest {
     pub tattoos: Vec<PackTattoo>,
     /// `<resource>_overlays`; also the decoration collection name used in scripts.
     pub tattoo_collection: String,
-    pub include_inspector: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -484,7 +483,6 @@ pub fn build_fivem_recovery_project(request: &ExportRequest, plan: &PackPlan) ->
             "pack_name": plan.resource_name,
             "target_folder": "",
             "format": ExportFormat::FiveMResource,
-            "include_inspector": request.include_inspector,
             "export_versioning": request.versioning,
             "export_destination": request.export_destination.clone().unwrap_or_else(|| plan.resource_name.clone()),
         }),
@@ -503,9 +501,6 @@ impl ClothExporter {
         }
         if plan.addons.is_empty() && plan.tattoos.is_empty() {
             return Err("Nothing to export in this format".to_string());
-        }
-        if request.include_inspector && request.format != ExportFormat::FiveMResource {
-            plan.warnings.push("The Clothing Inspector is only added to FiveM builds".to_string());
         }
 
         let base_output = Path::new(&request.target_folder);
@@ -541,7 +536,6 @@ impl ClothExporter {
             tattoo_collection: format!("{}_overlays", plan.resource_name),
             addons: plan.addons,
             tattoos: plan.tattoos,
-            include_inspector: request.include_inspector && request.format == ExportFormat::FiveMResource,
         };
 
         let req_path = std::env::temp_dir().join(format!(
@@ -761,7 +755,6 @@ mod tests {
                 pack_name: "Oregon Test".to_string(),
                 format,
                 tattoos: tattoos.clone(),
-                include_inspector: format == ExportFormat::FiveMResource,
                 versioning: false,
                 export_destination: None,
                 project_name: None,
@@ -784,9 +777,8 @@ mod tests {
         assert!(fivem.join("first_person_alternates_oregon_test.meta").is_file());
         assert!(fivem.join("oregon_test_overlays.xml").is_file());
         assert!(fivem.join("stream").join("oregon_test_tat_00.ytd").is_file());
-        assert!(fivem.join("inspector").join("client.lua").is_file());
         let manifest = fs::read_to_string(fivem.join("fxmanifest.lua")).unwrap();
-        for needle in ["PED_OVERLAY_FILE", "TATTOO_SHOP_DLC_FILE", "PED_FIRST_PERSON_ALTERNATE_DATA", "inspector/client.lua"] {
+        for needle in ["PED_OVERLAY_FILE", "TATTOO_SHOP_DLC_FILE", "PED_FIRST_PERSON_ALTERNATE_DATA"] {
             assert!(manifest.contains(needle), "fxmanifest missing {}", needle);
         }
         assert!(out.join("sp").join("oregon_test").join("dlc.rpf").is_file());
@@ -853,7 +845,6 @@ mod tests {
             target_folder: "out".into(),
             pack_name: "lspd".into(),
             format: ExportFormat::FiveMResource,
-            include_inspector: false,
             versioning: true,
             export_destination: Some("lspd".into()),
             project_name: Some("LSPD Pack".into()),

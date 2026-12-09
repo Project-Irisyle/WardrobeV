@@ -28,8 +28,7 @@ Rust Core (src-tauri/src/cloth/)
 rage_bridge (tools/rage_bridge/, C# .NET 10 + CodeWalker.Core)
    ├── Program.cs                   CLI dispatcher, base ped & drawable mesh/texture extraction + caching
    ├── TextureTools.cs              BC1–BC7 decode/encode (BCnEncoder.Net), mipmap generation, TGA/PNG conversion
-   ├── PackBuilder.cs               Binary CPedVariationInfo .ymt, shop .meta, tattoos, FiveM / alt:V / SP dlc.rpf
-   └── inspector/client.lua         In-game FiveM /clothinspector resource script
+   └── PackBuilder.cs               Binary CPedVariationInfo .ymt, shop .meta, tattoos, FiveM / alt:V / SP dlc.rpf
 ```
 
 ### Key Design Decisions
