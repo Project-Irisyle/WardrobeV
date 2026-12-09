@@ -59,7 +59,9 @@
 
 ## Getting Started
 
-1. **Launch WardrobeV** and create a new project (or open an existing `.wvproj`).
+1. Download the latest Windows installer (`.exe` or `.msi`) from [GitHub Releases](https://github.com/Project-Irisyle/WardrobeV/releases/latest).
+   > **Note (Windows SmartScreen):** Because WardrobeV is currently unsigned, Windows SmartScreen may show *"Windows protected your PC"* on first install. Click **More info → Run anyway** to proceed.
+2. **Launch WardrobeV** and create a new project (or open an existing `.wvproj`).
 2. *(Optional, for 3D Preview)* Open **Tools → GTA V Setup & Base Ped Extraction**, locate your GTA V (Legacy) folder, and extract the base freemode ped meshes.
 3. Click **Import Folder**, **File → Import FiveM Resource...**, or **+ Male** / **+ Female** to load your clothing assets.
 4. Review any items flagged under **Findings**, or click **Fix All** to automatically resolve collisions and texture issues.
