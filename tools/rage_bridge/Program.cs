@@ -139,6 +139,24 @@ public class Program
                 Console.WriteLine(JsonSerializer.Serialize(results));
                 return 0;
             }
+            else if (cmd == "ytd-unpack")
+            {
+                // ytd-unpack <in.ytd> <outDir>
+                UnpackResponse resp;
+                try { resp = YtdPacking.Unpack(args[1], args[2]); }
+                catch (Exception e) { resp = new UnpackResponse { Status = "error", Error = e.Message }; }
+                Console.WriteLine(JsonSerializer.Serialize(resp));
+                return resp.Status == "ok" ? 0 : 1;
+            }
+            else if (cmd == "ytd-pack")
+            {
+                // ytd-pack <out.ytd> <entries.json>
+                TextureOpResponse resp;
+                try { resp = YtdPacking.Pack(args[1], args[2]); }
+                catch (Exception e) { resp = new TextureOpResponse { Status = "error", Error = e.Message }; }
+                Console.WriteLine(JsonSerializer.Serialize(resp));
+                return resp.Status == "ok" ? 0 : 1;
+            }
             else if (cmd == "optimize-ytd" || cmd == "convert-ytd" || cmd == "image-to-ytd" || cmd == "ytd-to-png" || cmd == "image-to-png" || cmd == "replace-ytd-texture")
             {
                 TextureOpResponse resp;
