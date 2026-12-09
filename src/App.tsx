@@ -121,6 +121,42 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
   const [workspace, setWorkspace] = useState<Workspace>('clothing');
   // Track the last clean state snapshot so React 19 StrictMode double-effects never falsely mark dirty.
   const cleanSnapshotRef = useRef({ items, tattoos, settings });
+
+  // ---- Undo / redo: snapshots of the drawables and tattoos before each change.
+  type HistoryEntry = { items: ClothItem[]; tattoos: Tattoo[] };
+  const HISTORY_LIMIT = 100;
+  const tattoosRef = useRef(tattoos);
+  tattoosRef.current = tattoos;
+  const undoRef = useRef<HistoryEntry[]>([]);
+  const redoRef = useRef<HistoryEntry[]>([]);
+  const lastRecordRef = useRef<{ kind: 'items' | 'tattoos'; at: number } | null>(null);
+  const [historySize, setHistorySize] = useState({ undo: 0, redo: 0 });
+  const syncHistorySize = () => setHistorySize({ undo: undoRef.current.length, redo: redoRef.current.length });
+  /**
+   * Remember the state before a change. Tattoo edits arrive on every keystroke or slider move,
+   * so tattoo changes less than a second apart are one step.
+   */
+  const recordHistory = (kind: 'items' | 'tattoos') => {
+    const now = performance.now();
+    const last = lastRecordRef.current;
+    lastRecordRef.current = { kind, at: now };
+    if (kind === 'tattoos' && last?.kind === 'tattoos' && now - last.at < 1000) return;
+    undoRef.current.push({ items: itemsRef.current, tattoos: tattoosRef.current });
+    if (undoRef.current.length > HISTORY_LIMIT) undoRef.current.shift();
+    redoRef.current = [];
+    syncHistorySize();
+  };
+  const clearHistory = () => {
+    undoRef.current = [];
+    redoRef.current = [];
+    lastRecordRef.current = null;
+    syncHistorySize();
+  };
+  const changeTattoos = (next: Tattoo[]) => {
+    recordHistory('tattoos');
+    tattoosRef.current = next;
+    setTattoos(next);
+  };
   const [selectedGender, setSelectedGender] = useState<PedGender>('male');
   const [selectedId, setSelectedId] = useState<string | null>(initialItems[0]?.id ?? null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -235,10 +271,8 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
 
   useEffect(() => {
     const snap = cleanSnapshotRef.current;
-    if (snap.items === items && snap.tattoos === tattoos && snap.settings === settings) {
-      return;
-    }
-    setIsDirty(true);
+    // Undoing back to the saved state makes the project clean again.
+    setIsDirty(!(snap.items === items && snap.tattoos === tattoos && snap.settings === settings));
   }, [items, tattoos, settings]);
 
   const confirmDiscard = async () =>
@@ -555,7 +589,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
       const fresh = res.items.filter((i) => !known.has(i.id));
       await commitItems((latest) => [...latest, ...fresh.filter((f) => !latest.some((i) => i.id === f.id))]);
       if (res.tattoos.length > 0) {
-        setTattoos((prev) => [...prev, ...res.tattoos]);
+        changeTattoos([...tattoosRef.current, ...res.tattoos]);
       }
       if (fresh[0] ?? res.items[0]) setSelectedId((fresh[0] ?? res.items[0]).id);
       addLog(
@@ -605,6 +639,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     const nextTattoos = project?.tattoos ?? [];
     const nextSettings = { ...DEFAULT_SETTINGS, ...(project?.settings ?? {}) };
     cleanSnapshotRef.current = { items: nextItems, tattoos: nextTattoos, settings: nextSettings };
+    clearHistory();
     setItems(nextItems);
     setTattoos(nextTattoos);
     setSettings(nextSettings);
@@ -808,7 +843,14 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
         }));
       savedTattoos = tattoos.map((t) => ({ ...t, image_path: mv(t.image_path) }));
       setTattoos((prev) => (prev === tattoos ? savedTattoos : prev.map((t) => ({ ...t, image_path: mv(t.image_path) }))));
-      await commitItems(relocate);
+      // Not an edit: the same files, now inside the project. Older undo steps are relocated too.
+      await commitItems(relocate, { record: false });
+      const relocateEntry = (e: HistoryEntry): HistoryEntry => ({
+        items: relocate(e.items),
+        tattoos: e.tattoos.map((t) => ({ ...t, image_path: mv(t.image_path) })),
+      });
+      undoRef.current = undoRef.current.map(relocateEntry);
+      redoRef.current = redoRef.current.map(relocateEntry);
       savedItems = itemsRef.current;
       addLog(`Copied ${moved.size} file(s) into the project's Cache folder.`, 'info');
     }
@@ -867,8 +909,10 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
    * and conflict status. A refresh that returns after a newer change is dropped (the newer
    * change runs its own refresh), so quick successive edits never undo each other.
    */
-  const commitItems = async (update: ItemsUpdate) => {
+  const commitItems = async (update: ItemsUpdate, opts: { record?: boolean } = {}) => {
     const next = typeof update === 'function' ? update(itemsRef.current) : update;
+    if (next === itemsRef.current) return;
+    if (opts.record !== false) recordHistory('items');
     setItems(next); // optimistic, so the UI responds immediately
     const seq = refreshSeqRef.current;
     try {
@@ -952,6 +996,23 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sourceUpdates]);
+
+  /** Step back (or forward) through the history. */
+  const stepHistory = (dir: 'undo' | 'redo') => {
+    const from = dir === 'undo' ? undoRef.current : redoRef.current;
+    const to = dir === 'undo' ? redoRef.current : undoRef.current;
+    const entry = from.pop();
+    if (!entry) return;
+    to.push({ items: itemsRef.current, tattoos: tattoosRef.current });
+    lastRecordRef.current = null;
+    syncHistorySize();
+    tattoosRef.current = entry.tattoos;
+    setTattoos(entry.tattoos);
+    // Re-derive names and statuses, as for any change.
+    commitItems(entry.items, { record: false });
+  };
+  const handleUndo = () => stepHistory('undo');
+  const handleRedo = () => stepHistory('redo');
 
   const handleFixAll = async () => {
     if (items.length === 0) return addLog('Nothing to fix. Load some drawables first.', 'warn');
@@ -1151,6 +1212,8 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
   const shortcutsRef = useRef({
     open: handleOpenFolder,
     popOut: handleTogglePopOut,
+    undo: handleUndo,
+    redo: handleRedo,
     save: handleSaveProject,
     saveAs: handleSaveProjectAs,
     openProject: handleOpenProject,
@@ -1158,6 +1221,8 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
   shortcutsRef.current = {
     open: handleOpenFolder,
     popOut: handleTogglePopOut,
+    undo: handleUndo,
+    redo: handleRedo,
     save: handleSaveProject,
     saveAs: handleSaveProjectAs,
     openProject: handleOpenProject,
@@ -1166,6 +1231,16 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      // Text fields keep their own undo.
+      const target = e.target as HTMLElement | null;
+      const typing = !!target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+      if (mod && !typing && (key === 'z' || key === 'y')) {
+        e.preventDefault();
+        if (key === 'y' || e.shiftKey) shortcutsRef.current.redo();
+        else shortcutsRef.current.undo();
+        return;
+      }
       if (mod && e.key.toLowerCase() === 's') {
         e.preventDefault();
         if (e.shiftKey) shortcutsRef.current.saveAs();
@@ -1194,6 +1269,10 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
         projectTitle={projectMeta.name || (projectPath ? projectPath.split(/[\\/]/).pop()! : 'No project open')}
         hasProject={hasProject}
         isDirty={isDirty}
+        canUndo={historySize.undo > 0}
+        canRedo={historySize.redo > 0}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
         workspace={workspace}
         onWorkspaceChange={setWorkspace}
         tattooCount={tattoos.length}
@@ -1233,7 +1312,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
           tattoos={tattoos}
           hasProject={hasProject}
           onRequireProject={() => setIsProjectModalOpen(true)}
-          onChange={setTattoos}
+          onChange={changeTattoos}
           onLog={addLog}
           onRevealPath={handleRevealPath}
           onContextMenu={openContextMenu}

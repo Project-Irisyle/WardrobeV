@@ -8,6 +8,10 @@ All notable changes to WardrobeV are listed here. The format follows
 
 ### Added
 
+- **Undo and redo** (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z, and the new **Edit** menu) for changes to
+  drawables, textures and tattoos, up to 100 steps. Undoing back to the saved state clears the
+  unsaved-changes mark. Text fields keep their own undo while you type in them.
+
 - Type **wv** in Windows Search to find WardrobeV: the installer adds a Start menu shortcut named
   *WV*, and Win+R → `wv` starts it too. Existing installs get these with their next update.
 

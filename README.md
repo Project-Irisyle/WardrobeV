@@ -74,6 +74,8 @@
 | `Ctrl + Shift + O` | Open project |
 | `Ctrl + S` | Save project |
 | `Ctrl + Shift + S` | Save project as |
+| `Ctrl + Z` | Undo |
+| `Ctrl + Y` / `Ctrl + Shift + Z` | Redo |
 | `Ctrl + 3` | Toggle 3D Ped Viewport |
 | `F11` | Pop out / dock 3D Ped Viewport |
 

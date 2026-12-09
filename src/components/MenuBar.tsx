@@ -17,6 +17,10 @@ interface MenuBarProps {
   projectTitle: string;
   hasProject: boolean;
   isDirty: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
   workspace: Workspace;
   onWorkspaceChange: (w: Workspace) => void;
   tattooCount: number;
@@ -78,6 +82,14 @@ export const MenuBar: React.FC<MenuBarProps> = (p) => {
         { label: 'Export Singleplayer DLC...', onClick: p.onExportDLC },
         'separator',
         { label: 'Close Project', onClick: p.onCloseProject, danger: true },
+      ],
+    },
+    {
+      id: 'edit',
+      label: 'Edit',
+      items: [
+        { label: 'Undo', shortcut: 'Ctrl+Z', onClick: p.onUndo, disabled: !p.canUndo },
+        { label: 'Redo', shortcut: 'Ctrl+Y', onClick: p.onRedo, disabled: !p.canRedo },
       ],
     },
     {
