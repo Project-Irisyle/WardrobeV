@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   AUDIO_OPTIONS,
-  ClothFile,
   ClothItem,
   ComponentSlot,
   DRAWABLE_FLAGS,
@@ -30,7 +29,7 @@ import {
 } from 'lucide-react';
 import { SlotIndexInput } from './SlotIndexInput';
 import { tauriInvoke } from '../lib/tauri';
-import { FixContext, addTexturesTo, convertTextureFormat, fixesFor, optimiseTexture } from '../lib/fixes';
+import { FixContext, addTexturesTo, convertTextureFormat, fixesFor, optimiseTexture, revertTexture } from '../lib/fixes';
 import { ContextMenuEntry } from './ContextMenu';
 
 interface InspectorPanelProps {
@@ -183,6 +182,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     textures.splice(to, 0, t);
     set({ textures });
   };
+  const removeTex = (path: string) =>
+    set({ textures: item.textures.filter((t) => t.file.path !== path), findings: item.findings.filter((f) => f.target !== path) });
   const totalItemSize = item.drawable_file.size_bytes + item.textures.reduce((acc, t) => acc + t.file.size_bytes, 0);
 
   return (
@@ -325,7 +326,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 onClick={() =>
                   run('fp', async () => {
                     const [p] = await tauriInvoke<string[]>('pick_files', { kind: 'ydd' });
-                    if (p) set({ first_person_path: p });
+                    if (p) {
+                      await fixContext.commit((items) =>
+                        items.map((i) => (i.id === item.id ? { ...i, first_person_path: p } : i))
+                      );
+                    }
                   })
                 }
                 className="px-2 py-0.5 rounded bg-[#27272a] hover:bg-[#323238] text-[#d4d4d8] text-[11px]"
@@ -385,8 +390,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     disabled: busy !== null,
                     onClick: () =>
                       run(`opt-${i}`, async () => {
-                        const apply = await optimiseTexture(fixContext, item.id, tex.file.path);
-                        await fixContext.commit(apply(fixContext.items));
+                        await fixContext.commit(await optimiseTexture(fixContext, item.id, tex.file.path));
                       }),
                   },
                   'separator',
@@ -395,8 +399,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     disabled: busy !== null,
                     onClick: () =>
                       run(`conv-${i}-${fmt}`, async () => {
-                        const apply = await convertTextureFormat(fixContext, item.id, tex.file.path, fmt);
-                        await fixContext.commit(apply(fixContext.items));
+                        await fixContext.commit(await convertTextureFormat(fixContext, item.id, tex.file.path, fmt));
                       }),
                   })),
                   'separator',
@@ -424,37 +427,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     icon: <RotateCcw className="w-3.5 h-3.5" />,
                     disabled: busy !== null,
                     onClick: () =>
-                      run(`rev-${i}`, async () => {
-                        const origPath = tex.source_path!;
-                        let fileMeta: Partial<ClothFile> = { path: origPath };
-                        try {
-                          const info = await tauriInvoke<ClothFile>('inspect_asset_file', { path: origPath });
-                          fileMeta = { path: origPath, size_bytes: info.size_bytes, is_oversized: info.is_oversized };
-                        } catch {}
-                        const reverted = fixContext.items.map((it) =>
-                          it.id === item.id
-                            ? {
-                                ...it,
-                                textures: it.textures.map((t, j) =>
-                                  j === i ? { ...t, file: { ...t.file, ...fileMeta }, source_path: null, studio_doc: t.studio_doc } : t
-                                ),
-                              }
-                            : it
-                        );
-                        try {
-                          const annotated = await tauriInvoke<ClothItem[]>('annotate_items', { items: reverted });
-                          await fixContext.commit(annotated);
-                        } catch {
-                          await fixContext.commit(reverted);
-                        }
-                      }),
+                      run(`rev-${i}`, () => revertTexture(fixContext, item.id, tex.file.path)),
                   });
                 }
                 entries.push('separator', {
                   label: 'Remove Texture',
                   icon: <Trash2 className="w-3.5 h-3.5" />,
                   danger: true,
-                  onClick: () => set({ textures: item.textures.filter((_, j) => j !== i) }),
+                  onClick: () => removeTex(tex.file.path),
                 });
                 onContextMenu?.(e.clientX, e.clientY, entries);
               }}
@@ -493,11 +473,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   disabled={busy !== null}
                   onClick={() =>
                     run(`opt-${i}`, async () => {
-                      const apply = await optimiseTexture(fixContext, item.id, tex.file.path);
-                      await fixContext.commit(apply(fixContext.items));
+                      await fixContext.commit(await optimiseTexture(fixContext, item.id, tex.file.path));
                     })
                   }
-                  title="Optimise: max 2048 px, regenerate mipmaps"
+                  title={`Optimise: max ${fixContext.maxDim ?? 2048} px, ${(fixContext.textureFormat ?? 'bc7').toUpperCase()}, regenerate mipmaps`}
                 >
                   {busy === `opt-${i}` ? <Loader2 className="w-3 h-3 animate-spin" /> : <Wand2 className="w-3 h-3" />}
                 </button>
@@ -505,34 +484,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   <button
                     className={`${smallBtn} text-[10px] px-1.5`}
                     disabled={busy !== null}
-                    onClick={() =>
-                      run(`rev-${i}`, async () => {
-                        const origPath = tex.source_path!;
-                        let fileMeta: Partial<ClothFile> = { path: origPath };
-                        try {
-                          const info = await tauriInvoke<ClothFile>('inspect_asset_file', { path: origPath });
-                          fileMeta = { path: origPath, size_bytes: info.size_bytes, is_oversized: info.is_oversized };
-                        } catch {
-                          // File may be missing; keep path and let annotate/refresh flag it
-                        }
-                        const reverted = fixContext.items.map((it) =>
-                          it.id === item.id
-                            ? {
-                                ...it,
-                                textures: it.textures.map((t, j) =>
-                                  j === i ? { ...t, file: { ...t.file, ...fileMeta }, source_path: null, studio_doc: t.studio_doc } : t
-                                ),
-                              }
-                            : it
-                        );
-                        try {
-                          const annotated = await tauriInvoke<ClothItem[]>('annotate_items', { items: reverted });
-                          await fixContext.commit(annotated);
-                        } catch {
-                          await fixContext.commit(reverted);
-                        }
-                      })
-                    }
+                    onClick={() => run(`rev-${i}`, () => revertTexture(fixContext, item.id, tex.file.path))}
                     title="Use the original file again"
                   >
                     Revert
@@ -541,7 +493,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 <div className="flex-1" />
                 <button
                   className={`${smallBtn} hover:text-red-400`}
-                  onClick={() => set({ textures: item.textures.filter((_, j) => j !== i) })}
+                  onClick={() => removeTex(tex.file.path)}
                   title="Remove texture"
                 >
                   <Trash2 className="w-3 h-3" />

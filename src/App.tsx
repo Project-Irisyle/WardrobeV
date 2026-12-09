@@ -3,7 +3,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { MenuBar, Workspace } from './components/MenuBar';
 import { TextureStudio } from './components/TextureStudio';
 import { TattooWorkspace } from './components/TattooWorkspace';
-import { FixContext, fixAll } from './lib/fixes';
+import { FixContext, ItemsUpdate, fixAll } from './lib/fixes';
 import { DrawableList, FilterMode, SelectMode } from './components/DrawableList';
 import { ResizeHandle, usePaneSize } from './components/Resizable';
 import { StatusBar } from './components/StatusBar';
@@ -70,7 +70,17 @@ let logCounter = 0;
 
 /** `initialItems` is only used by tests / layout checks; the app starts empty. */
 export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] } = {}) {
-  const [items, setItems] = useState<ClothItem[]>(initialItems);
+  const [items, setItemsState] = useState<ClothItem[]>(initialItems);
+  // The latest item list, ahead of React's render. Slow actions (scans, optimise, pickers)
+  // read and update this so edits made while they run are never overwritten.
+  const itemsRef = useRef<ClothItem[]>(initialItems);
+  const refreshSeqRef = useRef(0);
+  /** Replace the item list outright (no backend refresh). */
+  const setItems = (next: ClothItem[]) => {
+    refreshSeqRef.current++; // any in-flight refresh is now stale
+    itemsRef.current = next;
+    setItemsState(next);
+  };
   const [tattoos, setTattoos] = useState<Tattoo[]>([]);
   const [settings, setSettings] = useState<ProjectSettings>(DEFAULT_SETTINGS);
   const [projectPath, setProjectPath] = useState<string | null>(null);
@@ -455,10 +465,9 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
         addLog(`No valid .ydd clothing drawables found in '${path}'.`, 'warn');
         return;
       }
-      const known = new Set(items.map((i) => i.id));
+      const known = new Set(itemsRef.current.map((i) => i.id));
       const fresh = res.items.filter((i) => !known.has(i.id));
-      const merged = items.length === 0 ? res.items : await tauriInvoke<ClothItem[]>('refresh_items', { items: [...items, ...fresh] });
-      setItems(merged);
+      await commitItems((latest) => [...latest, ...fresh.filter((f) => !latest.some((i) => i.id === f.id))]);
       setSelectedIds(new Set());
       setSelectedId((fresh[0] ?? res.items[0]).id);
       addLog(
@@ -498,11 +507,9 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
           copyIntoCache: true,
         })
       );
-      const known = new Set(items.map((i) => i.id));
+      const known = new Set(itemsRef.current.map((i) => i.id));
       const fresh = res.items.filter((i) => !known.has(i.id));
-      const merged =
-        items.length === 0 ? res.items : await tauriInvoke<ClothItem[]>('refresh_items', { items: [...items, ...fresh] });
-      setItems(merged);
+      await commitItems((latest) => [...latest, ...fresh.filter((f) => !latest.some((i) => i.id === f.id))]);
       if (res.tattoos.length > 0) {
         setTattoos((prev) => [...prev, ...res.tattoos]);
       }
@@ -723,6 +730,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
   };
 
   const saveTo = async (path: string) => {
+    const items = itemsRef.current;
     const project: Project = {
       version: 1,
       name: projectMeta.name,
@@ -736,7 +744,8 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     await tauriInvoke('save_project', { path, project });
     cleanSnapshotRef.current = { items, tattoos, settings };
     setProjectPath(path);
-    setIsDirty(false);
+    // Edits made while the file was being written are still unsaved.
+    if (itemsRef.current === items) setIsDirty(false);
     refreshAppSettings();
     addLog(`Saved ${path}`, 'success');
   };
@@ -767,12 +776,12 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     try {
       const paths = await tauriInvoke<string[]>('pick_files', { kind: 'ydd' });
       if (paths.length === 0) return;
-      const before = new Set(items.map((i) => i.id));
+      const before = new Set(itemsRef.current.map((i) => i.id));
       const next = await withBusy(`Adding ${paths.length} drawable(s)...`, () =>
-        tauriInvoke<ClothItem[]>('add_drawables', { paths, gender, items })
+        tauriInvoke<ClothItem[]>('add_drawables', { paths, gender, items: itemsRef.current })
       );
       const added = next.filter((i) => !before.has(i.id));
-      setItems(next);
+      await commitItems((latest) => [...latest, ...added.filter((a) => !latest.some((i) => i.id === a.id))]);
       if (added[0]) setSelectedId(added[0].id);
       addLog(
         `Added ${added.length} ${gender} drawable(s)${paths.length > added.length ? ` (${paths.length - added.length} already in the project)` : ''}.`,
@@ -783,11 +792,21 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     }
   };
 
-  /** Ask the backend to re-derive file names and conflict status. */
-  const applyRefresh = async (next: ClothItem[]) => {
+  /**
+   * Apply a change to the latest item list, then ask the backend to re-derive file names
+   * and conflict status. A refresh that returns after a newer change is dropped (the newer
+   * change runs its own refresh), so quick successive edits never undo each other.
+   */
+  const commitItems = async (update: ItemsUpdate) => {
+    const next = typeof update === 'function' ? update(itemsRef.current) : update;
     setItems(next); // optimistic, so the UI responds immediately
+    const seq = refreshSeqRef.current;
     try {
-      setItems(await tauriInvoke<ClothItem[]>('refresh_items', { items: next }));
+      const refreshed = await tauriInvoke<ClothItem[]>('refresh_items', { items: next });
+      if (seq === refreshSeqRef.current) {
+        itemsRef.current = refreshed;
+        setItemsState(refreshed);
+      }
     } catch (err) {
       addLog(`Could not update item names/status: ${String(err)}`, 'error');
     }
@@ -795,7 +814,8 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
 
   const fixContext: FixContext = {
     items,
-    commit: applyRefresh,
+    getItems: () => itemsRef.current,
+    commit: commitItems,
     log: addLog,
     maxDim: appSettings.default_max_dim,
     textureFormat: appSettings.default_texture_format || 'bc7',
@@ -815,11 +835,12 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     }
   };
 
-  const handleItemChange = (updated: ClothItem) => applyRefresh(items.map((i) => (i.id === updated.id ? updated : i)));
+  const handleItemChange = (updated: ClothItem) =>
+    commitItems((latest) => latest.map((i) => (i.id === updated.id ? updated : i)));
 
   const handleStudioSave = (itemId: string, textureIndex: number, texture: ClothTexture) => {
-    applyRefresh(
-      items.map((i) =>
+    commitItems((latest) =>
+      latest.map((i) =>
         i.id === itemId ? { ...i, textures: i.textures.map((t, j) => (j === textureIndex ? texture : t)) } : i
       )
     );
@@ -842,7 +863,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
 
     addLog(`Re-indexing every component sequentially from #${baseIndex}...`, 'info');
     try {
-      const resolved = await tauriInvoke<ClothItem[]>('auto_resolve_conflicts', { items, baseIndex });
+      const resolved = await tauriInvoke<ClothItem[]>('auto_resolve_conflicts', { items: itemsRef.current, baseIndex });
       setItems(resolved);
       const remaining = resolved.filter((i) => i.status === 'conflict').length;
       addLog(
@@ -912,7 +933,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
   };
 
   const handleUpdateSlotIndex = (id: string, newIndex: number) => {
-    applyRefresh(items.map((item) => (item.id === id ? { ...item, drawable_index: newIndex } : item)));
+    commitItems((latest) => latest.map((item) => (item.id === id ? { ...item, drawable_index: newIndex } : item)));
   };
 
   const handleListSelect = (id: string, mode: SelectMode, orderedIds: string[]) => {
@@ -951,7 +972,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     ) {
       return;
     }
-    applyRefresh(items.filter((i) => !ids.has(i.id)));
+    commitItems((latest) => latest.filter((i) => !ids.has(i.id)));
     if (selectedId && ids.has(selectedId)) setSelectedId(null);
     setSelectedIds(new Set());
     addLog(`Removed ${ids.size} drawable(s) from the project.`, 'info');
