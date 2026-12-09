@@ -4,6 +4,7 @@ import { MenuBar, Workspace } from './components/MenuBar';
 import { TattooWorkspace } from './components/TattooWorkspace';
 import { FixContext, ItemsUpdate, StaleSource, bakeSources, findStaleSources, fixAll, setPreviewSource } from './lib/fixes';
 import { addDummyDrawables, duplicateDrawable, reorderDrawables } from './lib/drawables';
+import { TextureClipboard, pasteTexturesAsReference, syncSharedTextures } from './lib/sharedTextures';
 import { DrawableList, FilterMode, SelectMode } from './components/DrawableList';
 import { ResizeHandle, usePaneSize } from './components/Resizable';
 import { StatusBar } from './components/StatusBar';
@@ -910,7 +911,9 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
    * change runs its own refresh), so quick successive edits never undo each other.
    */
   const commitItems = async (update: ItemsUpdate, opts: { record?: boolean } = {}) => {
-    const next = typeof update === 'function' ? update(itemsRef.current) : update;
+    const raw = typeof update === 'function' ? update(itemsRef.current) : update;
+    // A change to a linked texture applies to all its copies.
+    const next = syncSharedTextures(itemsRef.current, raw);
     if (next === itemsRef.current) return;
     if (opts.record !== false) recordHistory('items');
     setItems(next); // optimistic, so the UI responds immediately
@@ -1182,6 +1185,16 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
   const handleSetPreviewSource = (itemId: string, path: string | null) =>
     setPreviewSource(fixContextRef.current, itemId, path).catch((err) => addLog(String(err), 'error'));
   handleSetPreviewSourceRef.current = handleSetPreviewSource;
+  // Textures copied for pasting as linked copies (inspector and drawable list).
+  const [textureClipboard, setTextureClipboard] = useState<TextureClipboard | null>(null);
+  const handleCopyAllTextures = (item: ClothItem) => {
+    setTextureClipboard({ itemId: item.id, paths: item.textures.map((t) => t.file.path) });
+    addLog(`Copied ${item.textures.length} texture(s). Right-click another drawable to paste them as linked copies.`, 'info');
+  };
+  const handlePasteTextures = (item: ClothItem) => {
+    if (!textureClipboard) return;
+    pasteTexturesAsReference(fixContext, textureClipboard, item.id).catch((err) => addLog(String(err).replace(/^Error: /, ''), 'warn'));
+  };
   const handleReorder = (orderedIds: string[]) =>
     reorderDrawables(fixContext, orderedIds).catch((err) => addLog(`Could not reorder: ${String(err)}`, 'error'));
 
@@ -1344,6 +1357,9 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
             }
             onContextMenu={openContextMenu}
             onDuplicate={handleDuplicate}
+            onCopyAllTextures={handleCopyAllTextures}
+            onPasteTextures={handlePasteTextures}
+            clipboardCount={textureClipboard?.paths.length ?? 0}
             onAddDummy={handleAddDummy}
             onReorder={handleReorder}
             searchQuery={searchQuery}
@@ -1379,6 +1395,8 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
             onContextMenu={openContextMenu}
             is3DPreviewOpen={is3DPreviewOpen}
             onToggle3DPreview={() => setIs3DPreviewOpen(!is3DPreviewOpen)}
+            textureClipboard={textureClipboard}
+            onCopyTextures={setTextureClipboard}
           />
           )}
         </div>

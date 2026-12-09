@@ -25,6 +25,7 @@
   - Custom labels (for your own organization), component/prop slot, ped gender, slot index, and normal (`_u` / `_uni`) vs. skin (`_r` / `_whi`) body type.
   - Add, remove, and reorder textures (order automatically assigns letters `a`–`z`).
   - Import textures as `.ytd` files or as images (`.png`, `.jpg`, `.dds`, `.tga`, `.bmp`). Images are converted to a `.ytd` in the project's `Cache/` folder, using the default format and maximum size from Settings, with mipmaps. A DDS that is already power-of-two and mipmapped keeps its compression.
+  - **Linked texture copies**: copy a texture (or all of a drawable's textures) and paste it onto other drawables as a linked copy. Replacing, optimizing, converting, baking or renaming any copy changes all of them; each drawable still gets its own file when you build.
   - Replace a texture from its right-click menu, or by dropping a file from Explorer onto its row (drop several to add them, or a `.psd` / `.pdn` onto a row to link it as that texture's source).
   - First-person alternate model support.
   - Game flags (`ePedCompFlags`), cloth/footstep audio, high-heel height, hair shrink, hair-under-prop scale, prop render flags (`PRF_ALPHA`, `PRF_DECAL`, `PRF_CUTOUT`), and raw expression modifiers.

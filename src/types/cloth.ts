@@ -144,6 +144,11 @@ export interface ClothTexture {
   live_baked_stamp?: number | null;
   /** A dummy texture: a placeholder that only holds its letter. */
   reserved?: boolean;
+  /**
+   * Textures with the same id (on different drawables) are linked copies: a change to one is
+   * applied to all of them. Each drawable still exports its own file.
+   */
+  shared_id?: string | null;
 }
 
 export type HealthStatus = 'ready' | 'conflict' | 'warning' | 'missing_textures';

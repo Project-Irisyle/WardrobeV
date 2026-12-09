@@ -65,6 +65,7 @@ pub fn new_texture(dir: Option<&Path>) -> Result<ClothTexture, String> {
         live_source: None,
         live_baked_stamp: None,
         reserved: true,
+        shared_id: None,
     })
 }
 

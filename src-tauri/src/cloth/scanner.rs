@@ -282,6 +282,7 @@ impl ClothScanner {
                     live_source: None,
                     live_baked_stamp: None,
                     reserved: false,
+                    shared_id: None,
                 },
             }));
         }

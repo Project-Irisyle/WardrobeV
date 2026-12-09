@@ -27,6 +27,8 @@ import {
   Glasses,
   Layers,
   Link2,
+  Link2Off,
+  ClipboardPaste,
   Loader2,
   Pencil,
   Unlink,
@@ -58,6 +60,7 @@ import {
 } from '../lib/fixes';
 import { ContextMenuEntry } from './ContextMenu';
 import { addDummyTextures } from '../lib/drawables';
+import { TextureClipboard, pasteTexturesAsReference, sharedCounts, unlinkSharedTexture } from '../lib/sharedTextures';
 
 interface InspectorPanelProps {
   item: ClothItem | null;
@@ -70,6 +73,9 @@ interface InspectorPanelProps {
   onContextMenu?: (x: number, y: number, items: ContextMenuEntry[]) => void;
   is3DPreviewOpen?: boolean;
   onToggle3DPreview?: () => void;
+  /** Textures copied for pasting as linked copies. */
+  textureClipboard?: TextureClipboard | null;
+  onCopyTextures?: (clip: TextureClipboard) => void;
 }
 
 export const TEXTURE_FORMATS: { id: string; label: string }[] = [
@@ -235,6 +241,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onContextMenu,
   is3DPreviewOpen,
   onToggle3DPreview,
+  textureClipboard,
+  onCopyTextures,
 }) => {
   const [tab, setTab] = useState<Tab>('general');
   const [copied, setCopied] = useState(false);
@@ -443,6 +451,39 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     }));
   const allPaths = () => item.textures.map((t) => t.file.path);
 
+  // Copy / paste textures as linked copies.
+  const linkCounts = sharedCounts(fixContext.items);
+  const linkCount = (t: ClothItem['textures'][number]) => (t.shared_id ? linkCounts.get(t.shared_id) ?? 0 : 0);
+  const clipCount = textureClipboard?.paths.length ?? 0;
+  const copyTextures = (paths: string[]) => {
+    onCopyTextures?.({ itemId: item.id, paths });
+    fixContext.log(`Copied ${paths.length} texture${paths.length === 1 ? '' : 's'}. Right-click another drawable's texture list to paste.`, 'info');
+  };
+  const pasteEntry = (): ContextMenuEntry[] =>
+    textureClipboard && clipCount > 0
+      ? [
+          {
+            label: `Paste ${clipCount} Texture${clipCount === 1 ? '' : 's'} as Linked Copies`,
+            icon: <ClipboardPaste className="w-3.5 h-3.5" />,
+            disabled: busy !== null,
+            onClick: () => run('paste', () => pasteTexturesAsReference(fixContext, textureClipboard, item.id)),
+          },
+        ]
+      : [];
+  const textureListMenu = (e: React.MouseEvent) => {
+    const entries: ContextMenuEntry[] = [
+      ...pasteEntry(),
+      {
+        label: `Copy All Textures (${item.textures.length})`,
+        icon: <Copy className="w-3.5 h-3.5" />,
+        disabled: item.textures.length === 0,
+        onClick: () => copyTextures(allPaths()),
+      },
+      { label: 'Add Textures...', icon: <Plus className="w-3.5 h-3.5" />, disabled: busy !== null, onClick: () => run('add', () => addTexturesTo(fixContext, item.id)) },
+    ];
+    onContextMenu?.(e.clientX, e.clientY, entries);
+  };
+
   const textureMenu = (e: React.MouseEvent, i: number) => {
     const tex = item.textures[i];
     // Actions apply to the whole selection when the row is part of it.
@@ -459,6 +500,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         onClick: () => replace(tex.file.path),
       },
       { label: 'Preview on 3D Ped', icon: <Eye className="w-3.5 h-3.5" />, onClick: () => onSelectTexture(i) },
+      'separator',
+      { label: `Copy Texture${n}`, icon: <Copy className="w-3.5 h-3.5" />, onClick: () => copyTextures(paths) },
+      ...pasteEntry(),
+      ...(linkCount(tex) > 1
+        ? [
+            {
+              label: `Unlink This Copy (${linkCount(tex)} linked)`,
+              icon: <Link2Off className="w-3.5 h-3.5" />,
+              onClick: () => run('unlink-shared', () => unlinkSharedTexture(fixContext, item.id, tex.file.path)),
+            } as ContextMenuEntry,
+          ]
+        : []),
       'separator',
       ...sourceEntries(tex),
       'separator',
@@ -749,6 +802,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         busyPath={busyPath}
         onDropFiles={dropFiles}
         importing={importing}
+        onBackgroundContextMenu={textureListMenu}
+        linkCount={linkCount}
       />
       {item.preview_source && (
         <div className="flex items-center gap-1.5 px-2 py-1 border-t border-[#2d2d32] text-[10px] bg-sky-500/5">

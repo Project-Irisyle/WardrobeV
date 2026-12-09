@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Copy, CopyPlus, FolderOpen, Glasses, Hash, Search, Shirt, SquareDashed, Trash2, UserPlus, Users } from 'lucide-react';
+import { ChevronDown, ChevronRight, ClipboardPaste, Copy, CopyPlus, FolderOpen, Glasses, Hash, Search, Shirt, SquareDashed, Trash2, UserPlus, Users } from 'lucide-react';
 import { ClothItem, ComponentSlot, PedGender, SLOT_INFO } from '../types/cloth';
 import { ContextMenuEntry } from './ContextMenu';
 
@@ -25,6 +25,12 @@ interface DrawableListProps {
   onContextMenu?: (x: number, y: number, items: ContextMenuEntry[]) => void;
   /** Copy a drawable to a new slot at the end of its component. */
   onDuplicate?: (item: ClothItem) => void;
+  /** Copy every texture of a drawable, to paste as linked copies. */
+  onCopyAllTextures?: (item: ClothItem) => void;
+  /** Paste the copied textures onto a drawable as linked copies. */
+  onPasteTextures?: (item: ClothItem) => void;
+  /** How many textures are copied (0 hides Paste). */
+  clipboardCount?: number;
   /** Add a dummy slot at the end of a component. */
   onAddDummy?: (gender: PedGender, slot: ComponentSlot) => void;
   /** New order (top to bottom) of drawables of one ped and component. */
@@ -67,6 +73,9 @@ export const DrawableList: React.FC<DrawableListProps> = ({
   onChangeGender,
   onContextMenu,
   onDuplicate,
+  onCopyAllTextures,
+  onPasteTextures,
+  clipboardCount = 0,
   onAddDummy,
   onReorder,
   searchQuery,
@@ -352,6 +361,21 @@ export const DrawableList: React.FC<DrawableListProps> = ({
                                     },
                                     'separator'
                                   );
+                                  if (onCopyAllTextures && item.textures.length > 0) {
+                                    entries.push({
+                                      label: `Copy All Textures (${item.textures.length})`,
+                                      icon: <Copy className="w-3.5 h-3.5" />,
+                                      onClick: () => onCopyAllTextures(item),
+                                    });
+                                  }
+                                  if (onPasteTextures && clipboardCount > 0) {
+                                    entries.push({
+                                      label: `Paste ${clipboardCount} Texture${clipboardCount === 1 ? '' : 's'} as Linked Copies`,
+                                      icon: <ClipboardPaste className="w-3.5 h-3.5" />,
+                                      onClick: () => onPasteTextures(item),
+                                    });
+                                  }
+                                  if (onCopyAllTextures) entries.push('separator');
                                   if (item.slot !== 'unknown') {
                                     const end = String(Math.max(...s.items.map((i) => i.drawable_index)) + 1).padStart(3, '0');
                                     if (onDuplicate && !item.reserved) {

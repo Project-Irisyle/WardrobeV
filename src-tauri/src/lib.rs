@@ -315,6 +315,7 @@ async fn attach_textures(items: Vec<ClothItem>, item_id: String, paths: Vec<Stri
                 live_source: None,
                 live_baked_stamp: None,
                 reserved: cloth::reserved::is_reserved_texture(path),
+                shared_id: None,
             });
         }
         item.rebuild_names();

@@ -262,6 +262,7 @@ pub fn convert_grzy_project(grzy_json_path: &Path, new_root_dir: &Path) -> Resul
                     live_source: None,
                     live_baked_stamp: None,
                     reserved: false,
+                    shared_id: None,
                 });
             }
 

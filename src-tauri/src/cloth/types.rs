@@ -271,6 +271,10 @@ pub struct ClothTexture {
     /// A dummy texture: a placeholder that only holds its letter (see `reserved`).
     #[serde(default, skip_serializing_if = "is_false")]
     pub reserved: bool,
+    /// Textures with the same id (on different drawables) are linked copies: the editor applies
+    /// a change to one to all of them. Each drawable still exports its own file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_id: Option<String>,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -591,6 +595,7 @@ pub fn test_item(path: &str, gender: PedGender, slot: ComponentSlot, index: u32,
                 live_source: None,
                 live_baked_stamp: None,
                 reserved: false,
+                shared_id: None,
             })
             .collect(),
         first_person_path: None,

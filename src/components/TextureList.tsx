@@ -76,6 +76,10 @@ interface TextureListProps {
   onDropFiles?: (drop: TextureDrop, index: number | null) => void;
   /** Images being converted to .ytd files, or null. */
   importing?: ImportProgress | null;
+  /** Right-click on the list outside the rows. */
+  onBackgroundContextMenu?: (e: React.MouseEvent) => void;
+  /** How many linked copies a texture has in the project (itself included). */
+  linkCount?: (tex: ClothTexture) => number;
 }
 
 const RenameInput: React.FC<{ initial: string; placeholder: string; onDone: (v: string | null) => void }> = ({ initial, placeholder, onDone }) => {
@@ -125,6 +129,8 @@ export const TextureList: React.FC<TextureListProps> = ({
   busyPath,
   onDropFiles,
   importing,
+  onBackgroundContextMenu,
+  linkCount,
 }) => {
   const listRef = useRef<HTMLDivElement>(null);
   const anchorRef = useRef(activeIndex);
@@ -266,6 +272,11 @@ export const TextureList: React.FC<TextureListProps> = ({
         dragRef.current = null;
         setDropAt(null);
       }}
+      onContextMenu={(e) => {
+        if (!onBackgroundContextMenu) return;
+        e.preventDefault();
+        onBackgroundContextMenu(e);
+      }}
       className="relative flex-1 min-h-0 overflow-y-auto outline-none focus-visible:ring-1 focus-visible:ring-[#3b82f6]/50 rounded"
     >
       {textures.length === 0 && (
@@ -347,6 +358,11 @@ export const TextureList: React.FC<TextureListProps> = ({
                 </div>
               )}
               {tex.reserved && <div className="text-[10px] italic text-[#8b8b93]">Dummy texture (placeholder)</div>}
+              {(linkCount?.(tex) ?? 0) > 1 && (
+                <div className="text-[10px] text-violet-300" title="Linked copies: a change to one applies to all of them">
+                  Linked · {linkCount!(tex)} copies
+                </div>
+              )}
             </div>
             {busyPath === tex.file.path && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#60a5fa]" />}
             <span className={`font-mono text-[10px] shrink-0 ${tex.file.is_oversized ? 'text-amber-400 font-semibold' : 'text-[#71717a]'}`}>

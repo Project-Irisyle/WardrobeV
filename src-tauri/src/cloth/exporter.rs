@@ -409,6 +409,7 @@ pub fn build_fivem_recovery_project(request: &ExportRequest, plan: &PackPlan) ->
                         live_source: orig_tex.and_then(|ot| ot.live_source.clone()),
                         live_baked_stamp: None,
                         reserved: orig_tex.map(|ot| ot.reserved).unwrap_or(false),
+                        shared_id: orig_tex.and_then(|ot| ot.shared_id.clone()),
                     }
                 })
                 .collect();
