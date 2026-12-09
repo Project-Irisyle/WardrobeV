@@ -397,9 +397,15 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
 
   const handleImportResource = async () => {
     if (!requireProject()) return;
-    const path = await handleBrowseFolder();
+    let path: string | null = null;
+    try {
+      path = await tauriInvoke<string | null>('pick_fivem_manifest');
+    } catch (err) {
+      addLog(`Manifest picker failed: ${String(err)}`, 'error');
+      return;
+    }
     if (!path?.trim()) return;
-    addLog(`Importing FiveM resource '${path}'...`, 'info');
+    addLog(`Importing FiveM resource from '${path}'...`, 'info');
     try {
       const res = await withBusy('Importing FiveM resource into project Cache...', () =>
         tauriInvoke<{

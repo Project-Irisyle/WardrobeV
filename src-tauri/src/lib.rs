@@ -118,14 +118,36 @@ async fn extract_base_game_assets(custom_path: Option<String>) -> Result<String,
 }
 
 #[tauri::command]
+fn pick_fivem_manifest() -> Option<String> {
+    rfd::FileDialog::new()
+        .set_title("Select FiveM Resource Manifest (fxmanifest.lua / __resource.lua)")
+        .add_filter("FiveM Resource Manifest", &["lua"])
+        .pick_file()
+        .map(|p| p.to_string_lossy().to_string())
+}
+
+#[tauri::command]
 async fn import_fivem_resource(
     resource_dir: String,
     project_dir: Option<String>,
     copy_into_cache: bool,
 ) -> Result<cloth::resource_importer::ResourceImportResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let p = Path::new(&resource_dir);
+        let dir = if p.is_file() {
+            let fname = p.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_ascii_lowercase();
+            if fname != "fxmanifest.lua" && fname != "__resource.lua" {
+                return Err(format!(
+                    "Please select fxmanifest.lua or __resource.lua (got '{}').",
+                    p.file_name().and_then(|n| n.to_str()).unwrap_or_default()
+                ));
+            }
+            p.parent().ok_or("Could not determine resource folder from manifest path")?
+        } else {
+            p
+        };
         cloth::resource_importer::import_fivem_resource(
-            Path::new(&resource_dir),
+            dir,
             project_dir.as_deref().map(Path::new),
             copy_into_cache,
         )
@@ -707,6 +729,7 @@ pub fn run() {
             check_game_installation,
             extract_base_game_assets,
             scan_cloth_folder,
+            pick_fivem_manifest,
             import_fivem_resource,
             auto_resolve_conflicts,
             refresh_items,
