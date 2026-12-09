@@ -545,6 +545,10 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     try {
       const res = await tauriInvoke<string>('extract_base_game_assets', { customPath });
       addLog(res, 'success');
+      // Every open 3D viewport (docked, pop-out, Texture Studio) reloads the base ped.
+      const channel = new BroadcastChannel(SYNC_CHANNEL);
+      channel.postMessage({ type: 'BASE_PED_EXTRACTED' });
+      channel.close();
       return res;
     } catch (err) {
       addLog(`Key extraction error: ${String(err)}`, 'error');

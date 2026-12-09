@@ -195,6 +195,8 @@ export const PedViewport: React.FC<PedViewportProps> = ({
   // Store textures for toggle (diffuse + normal maps)
   const baseTexturesRef = useRef<Map<string, THREE.Texture>>(new Map());
   const baseNormalsRef = useRef<Map<string, THREE.Texture>>(new Map());
+  // Texture Studio live-preview texture (painted over the clothing mesh when set).
+  const overrideTexRef = useRef<THREE.Texture | null>(null);
   // Group holding active clothing meshes
   const clothingGroupRef = useRef<THREE.Group>(new THREE.Group());
   const clothingTexturesRef = useRef<Map<number, THREE.Texture>>(new Map());
@@ -634,6 +636,17 @@ export const PedViewport: React.FC<PedViewportProps> = ({
     loadBasePed(selectedGender);
   }, [selectedGender, loadBasePed]);
 
+  // Reload once GTA V Setup has (re-)extracted the base peds (also reaches the pop-out window).
+  const genderRef = useRef(selectedGender);
+  genderRef.current = selectedGender;
+  useEffect(() => {
+    const channel = new BroadcastChannel('opencloth_viewport_sync');
+    channel.onmessage = (event) => {
+      if (event.data?.type === 'BASE_PED_EXTRACTED') loadBasePed(genderRef.current);
+    };
+    return () => channel.close();
+  }, [loadBasePed]);
+
   // Load the clothing mesh only when the selected drawable / texture file changes.
   const selectedSlot = selectedItem?.slot;
   const yddPath = selectedItem?.drawable_file?.path ?? null;
@@ -938,7 +951,8 @@ export const PedViewport: React.FC<PedViewportProps> = ({
       const mesh = child as THREE.Mesh;
       const mat = mesh.material as THREE.MeshStandardMaterial;
       if (mat) {
-        const clothTex = clothingTexturesRef.current.get(idx) ?? null;
+        // Texture Studio's live preview wins over the file's own texture.
+        const clothTex = overrideTexRef.current ?? clothingTexturesRef.current.get(idx) ?? null;
         if (showTextures && clothTex) {
           mat.map = clothTex;
           mat.color.set(0xffffff);
@@ -968,14 +982,13 @@ export const PedViewport: React.FC<PedViewportProps> = ({
   }, [showTextures, selectedGender]);
 
   // Texture Studio live preview: swap the clothing texture without reloading the mesh.
-  const overrideTexRef = useRef<THREE.Texture | null>(null);
   useEffect(() => {
     const applyMap = (tex: THREE.Texture | null) => {
       clothingGroupRef.current.children.forEach((child, idx) => {
         const mesh = child as THREE.Mesh;
         const mat = mesh.material as THREE.MeshStandardMaterial;
         if (!mat) return;
-        const map = tex ?? (displayRef.current.showTextures ? clothingTexturesRef.current.get(idx) ?? null : null);
+        const map = displayRef.current.showTextures ? tex ?? clothingTexturesRef.current.get(idx) ?? null : null;
         mat.map = map;
         mat.color.set(map ? 0xffffff : 0x3b82f6);
         applyMaterialAlpha(mat, mesh, map, Boolean(map), Boolean(mesh.userData.isDecal));
