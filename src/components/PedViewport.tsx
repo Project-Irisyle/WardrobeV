@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import * as THREE from 'three';
-import { ClothItem, ComponentSlot, PedGender } from '../types/cloth';
+import { ClothItem, ComponentSlot, PedGender, SLOT_INFO } from '../types/cloth';
 import { tauriInvoke } from '../lib/tauri';
 import {
   RotateCcw,
@@ -14,7 +14,23 @@ import {
   Palette,
   Loader2,
   AlertCircle,
+  Shirt,
+  Search,
+  Check,
+  Trash2,
 } from 'lucide-react';
+
+export interface LayeredSelection {
+  itemId: string;
+  textureIndex: number;
+}
+
+const SLOT_CODE_MAP: Record<string, string> = Object.fromEntries(
+  SLOT_INFO.map((s) => [s.slot, s.code])
+);
+const SLOT_NAME_MAP: Record<string, string> = Object.fromEntries(
+  SLOT_INFO.map((s) => [s.slot, s.name])
+);
 
 interface PedViewportProps {
   selectedItem: ClothItem | null;
@@ -29,6 +45,11 @@ interface PedViewportProps {
   clothingTextureOverride?: string | null;
   /** Hide the title bar's dock / gender controls (when embedded in another tool). */
   compact?: boolean;
+  /** All drawables in the project, used for multi-slot outfit previewing. */
+  allItems?: ClothItem[];
+  /** Controlled layered drawables keyed by ComponentSlot (one per slot). */
+  layeredItems?: Record<string, LayeredSelection>;
+  onLayeredItemsChange?: (next: Record<string, LayeredSelection>) => void;
 }
 
 interface MeshPart {
@@ -67,6 +88,9 @@ export const PedViewport: React.FC<PedViewportProps> = ({
   onClose,
   clothingTextureOverride = null,
   compact = false,
+  allItems = [],
+  layeredItems: controlledLayers,
+  onLayeredItemsChange,
 }) => {
   // Canvas container ref (DOM element specifically for Three.js canvas, has NO React children)
   const canvasMountRef = useRef<HTMLDivElement>(null);
@@ -86,6 +110,54 @@ export const PedViewport: React.FC<PedViewportProps> = ({
   const clothingGroupRef = useRef<THREE.Group>(new THREE.Group());
   const clothingTexturesRef = useRef<Map<number, THREE.Texture>>(new Map());
   const clothingNormalsRef = useRef<Map<number, THREE.Texture>>(new Map());
+  // Group holding additional multi-slot layered clothing meshes
+  const extraGroupRef = useRef<THREE.Group>(new THREE.Group());
+  const extraTexturesRef = useRef<Map<number, THREE.Texture>>(new Map());
+  const extraNormalsRef = useRef<Map<number, THREE.Texture>>(new Map());
+
+  // Multi-drawable outfit layer state (falls back to internal state if uncontrolled)
+  const [internalLayers, setInternalLayers] = useState<Record<string, LayeredSelection>>({});
+  const layeredMap = controlledLayers ?? internalLayers;
+  const setLayeredMap = useCallback(
+    (next: Record<string, LayeredSelection>) => {
+      if (onLayeredItemsChange) onLayeredItemsChange(next);
+      else setInternalLayers(next);
+    },
+    [onLayeredItemsChange]
+  );
+  const [isLayerPickerOpen, setIsLayerPickerOpen] = useState(false);
+  const [layerSearch, setLayerSearch] = useState('');
+
+  // Resolve effective layered drawables (strictly different slot from active, matching gender)
+  const effectiveLayers = useMemo(() => {
+    const out: { slot: ComponentSlot; item: ClothItem; textureIndex: number }[] = [];
+    for (const [slotKey, sel] of Object.entries(layeredMap)) {
+      if (selectedItem && slotKey === selectedItem.slot) continue;
+      const item = allItems.find((i) => i.id === sel.itemId);
+      if (!item) continue;
+      if (item.slot !== slotKey) continue;
+      if (item.gender !== 'unknown' && item.gender !== selectedGender) continue;
+      const texIdx = Math.min(sel.textureIndex, Math.max(0, item.textures.length - 1));
+      out.push({ slot: item.slot, item, textureIndex: texIdx });
+    }
+    return out;
+  }, [layeredMap, allItems, selectedItem, selectedGender]);
+
+  const activeSlots = useMemo(() => {
+    const slots: string[] = [];
+    if (selectedItem?.slot) slots.push(selectedItem.slot);
+    effectiveLayers.forEach((l) => slots.push(l.slot));
+    return slots;
+  }, [selectedItem?.slot, effectiveLayers]);
+
+  const layersKey = useMemo(
+    () =>
+      effectiveLayers
+        .map((l) => `${l.slot}:${l.item.drawable_file.path}:${l.item.textures[l.textureIndex]?.file.path ?? ''}`)
+        .sort()
+        .join('|'),
+    [effectiveLayers]
+  );
 
   // Interaction State
   const [isRotating, setIsRotating] = useState(false);
@@ -118,8 +190,8 @@ export const PedViewport: React.FC<PedViewportProps> = ({
   });
 
   // Latest display settings, read by the mesh loaders without re-triggering them.
-  const displayRef = useRef({ showTextures, isWireframe, slot: selectedItem?.slot as string | undefined });
-  displayRef.current = { showTextures, isWireframe, slot: selectedItem?.slot };
+  const displayRef = useRef({ showTextures, isWireframe, slots: activeSlots });
+  displayRef.current = { showTextures, isWireframe, slots: activeSlots };
   const baseRequestRef = useRef(0);
 
   // Keep isRotating ref in sync for animation loop
@@ -214,6 +286,7 @@ export const PedViewport: React.FC<PedViewportProps> = ({
     pedGroup.position.set(0, 0, 0);
     pedGroup.rotation.y = 0;
     pedGroup.add(clothingGroupRef.current);
+    pedGroup.add(extraGroupRef.current);
     scene.add(pedGroup);
     pedGroupRef.current = pedGroup;
 
@@ -319,29 +392,37 @@ export const PedViewport: React.FC<PedViewportProps> = ({
       clothingTexturesRef.current.clear();
       clothingNormalsRef.current.forEach((t) => t.dispose());
       clothingNormalsRef.current.clear();
+      extraGroupRef.current.children.forEach((c) => disposeMesh(c as THREE.Mesh));
+      extraGroupRef.current.clear();
+      extraTexturesRef.current.forEach((t) => t.dispose());
+      extraTexturesRef.current.clear();
+      extraNormalsRef.current.forEach((t) => t.dispose());
+      extraNormalsRef.current.clear();
       renderer.dispose();
       mount.replaceChildren();
     };
   }, []);
 
-  // Update base mesh part visibility based on selected component slot
-  const updateBaseMeshVisibility = useCallback((slot?: string | null) => {
+  // Update base mesh part visibility based on all active & layered component slots
+  const updateBaseMeshVisibility = useCallback((slots?: string[]) => {
     baseMeshesRef.current.forEach((mesh) => {
       mesh.visible = true;
     });
-    if (!slot) return;
-    if (slot === 'tops' || slot === 'upper' || slot === 'undershirt' || slot === 'body_armor') {
-      const uppr = baseMeshesRef.current.get('uppr');
-      if (uppr) uppr.visible = false;
-    } else if (slot === 'lower') {
-      const lowr = baseMeshesRef.current.get('lowr');
-      if (lowr) lowr.visible = false;
-    } else if (slot === 'feet') {
-      const feet = baseMeshesRef.current.get('feet');
-      if (feet) feet.visible = false;
-    } else if (slot === 'head') {
-      const head = baseMeshesRef.current.get('head');
-      if (head) head.visible = false;
+    if (!slots || slots.length === 0) return;
+    for (const slot of slots) {
+      if (slot === 'tops' || slot === 'upper' || slot === 'undershirt' || slot === 'body_armor') {
+        const uppr = baseMeshesRef.current.get('uppr');
+        if (uppr) uppr.visible = false;
+      } else if (slot === 'lower') {
+        const lowr = baseMeshesRef.current.get('lowr');
+        if (lowr) lowr.visible = false;
+      } else if (slot === 'feet') {
+        const feet = baseMeshesRef.current.get('feet');
+        if (feet) feet.visible = false;
+      } else if (slot === 'head') {
+        const head = baseMeshesRef.current.get('head');
+        if (head) head.visible = false;
+      }
     }
   }, []);
 
@@ -437,8 +518,8 @@ export const PedViewport: React.FC<PedViewportProps> = ({
         totalTris += part.indices.length / 3;
       });
 
-      // Hide conflicting base parts if an item is currently selected
-      updateBaseMeshVisibility(displayRef.current.slot);
+      // Hide conflicting base parts if an item or layer is currently active
+      updateBaseMeshVisibility(displayRef.current.slots);
 
       if (isMountedRef.current) {
         setMeshStats((prev) => ({
@@ -484,7 +565,7 @@ export const PedViewport: React.FC<PedViewportProps> = ({
     clothingNormalsRef.current.forEach((t) => t.dispose());
     clothingNormalsRef.current.clear();
 
-    updateBaseMeshVisibility(selectedSlot);
+    updateBaseMeshVisibility(displayRef.current.slots);
 
     setMeshStats((prev) => ({
       ...prev,
@@ -568,7 +649,7 @@ export const PedViewport: React.FC<PedViewportProps> = ({
           });
 
           // Re-assert hiding conflicting base parts
-          updateBaseMeshVisibility(selectedSlot);
+          updateBaseMeshVisibility(displayRef.current.slots);
 
           setMeshStats((prev) => ({
             ...prev,
@@ -589,6 +670,114 @@ export const PedViewport: React.FC<PedViewportProps> = ({
     };
   }, [yddPath, ytdPath, selectedSlot, updateBaseMeshVisibility]);
 
+  // Load additional layered drawables (strictly one per distinct slot, never duplicating active slot)
+  useEffect(() => {
+    const extraGroup = extraGroupRef.current;
+    if (!extraGroup) return;
+
+    while (extraGroup.children.length > 0) {
+      const child = extraGroup.children[0] as THREE.Mesh;
+      extraGroup.remove(child);
+      disposeMesh(child);
+    }
+    extraTexturesRef.current.forEach((t) => t.dispose());
+    extraTexturesRef.current.clear();
+    extraNormalsRef.current.forEach((t) => t.dispose());
+    extraNormalsRef.current.clear();
+
+    updateBaseMeshVisibility(activeSlots);
+
+    if (effectiveLayers.length === 0) return;
+
+    let isCancelled = false;
+
+    (async () => {
+      const results = await Promise.all(
+        effectiveLayers.map(async (layer) => {
+          const lydd = layer.item.drawable_file.path;
+          const lytd = layer.item.textures[layer.textureIndex]?.file.path ?? null;
+          try {
+            const response = await tauriInvoke<PedMeshResponse>('get_drawable_mesh', {
+              yddPath: lydd,
+              ytdPath: lytd,
+            });
+            return response;
+          } catch (err) {
+            console.warn('[PedViewport] Failed to load layered mesh:', lydd, err);
+            return null;
+          }
+        })
+      );
+
+      if (isCancelled || !isMountedRef.current) return;
+      const { showTextures, isWireframe } = displayRef.current;
+      const textureLoader = new THREE.TextureLoader();
+      let meshIdx = 0;
+
+      for (const response of results) {
+        if (!response || response.status !== 'ok' || !response.parts) continue;
+        for (const part of response.parts) {
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute('position', new THREE.Float32BufferAttribute(part.positions, 3));
+          if (part.normals && part.normals.length === part.positions.length) {
+            geo.setAttribute('normal', new THREE.Float32BufferAttribute(part.normals, 3));
+          }
+          if (part.uvs && part.uvs.length > 0) {
+            geo.setAttribute('uv', new THREE.Float32BufferAttribute(part.uvs, 2));
+          }
+          geo.setIndex(part.indices);
+          if (!geo.getAttribute('normal')) geo.computeVertexNormals();
+
+          let clothTex: THREE.Texture | null = null;
+          if (part.textureDataUrl) {
+            try {
+              clothTex = textureLoader.load(part.textureDataUrl);
+              clothTex.colorSpace = THREE.SRGBColorSpace;
+              clothTex.wrapS = THREE.RepeatWrapping;
+              clothTex.wrapT = THREE.RepeatWrapping;
+              extraTexturesRef.current.set(meshIdx, clothTex);
+            } catch { }
+          }
+
+          let clothNorm: THREE.Texture | null = null;
+          if (part.normalDataUrl) {
+            try {
+              clothNorm = textureLoader.load(part.normalDataUrl);
+              clothNorm.colorSpace = THREE.NoColorSpace;
+              clothNorm.wrapS = THREE.RepeatWrapping;
+              clothNorm.wrapT = THREE.RepeatWrapping;
+              extraNormalsRef.current.set(meshIdx, clothNorm);
+            } catch { }
+          }
+
+          const mat = new THREE.MeshStandardMaterial({
+            map: showTextures ? clothTex : null,
+            normalMap: clothNorm,
+            normalScale: new THREE.Vector2(0.85, -0.85),
+            color: showTextures && clothTex ? 0xffffff : 0x6366f1,
+            roughness: 0.92,
+            metalness: 0.0,
+            wireframe: isWireframe,
+            side: THREE.DoubleSide,
+          });
+
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          extraGroup.add(mesh);
+          meshIdx++;
+        }
+      }
+
+      updateBaseMeshVisibility(displayRef.current.slots);
+    })();
+
+    return () => {
+      isCancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layersKey, updateBaseMeshVisibility]);
+
   // Update wireframe property on materials in-place without re-fetching
   useEffect(() => {
     baseMeshesRef.current.forEach((mesh) => {
@@ -596,6 +785,10 @@ export const PedViewport: React.FC<PedViewportProps> = ({
       if (mat) mat.wireframe = isWireframe;
     });
     clothingGroupRef.current.children.forEach((child) => {
+      const mat = (child as THREE.Mesh).material as THREE.MeshStandardMaterial;
+      if (mat) mat.wireframe = isWireframe;
+    });
+    extraGroupRef.current.children.forEach((child) => {
       const mat = (child as THREE.Mesh).material as THREE.MeshStandardMaterial;
       if (mat) mat.wireframe = isWireframe;
     });
@@ -628,6 +821,21 @@ export const PedViewport: React.FC<PedViewportProps> = ({
         } else {
           mat.map = null;
           mat.color.set(0x3b82f6);
+        }
+        mat.needsUpdate = true;
+      }
+    });
+
+    extraGroupRef.current.children.forEach((child, idx) => {
+      const mat = (child as THREE.Mesh).material as THREE.MeshStandardMaterial;
+      if (mat) {
+        const clothTex = extraTexturesRef.current.get(idx);
+        if (showTextures && clothTex) {
+          mat.map = clothTex;
+          mat.color.set(0xffffff);
+        } else {
+          mat.map = null;
+          mat.color.set(0x6366f1);
         }
         mat.needsUpdate = true;
       }
@@ -894,6 +1102,24 @@ export const PedViewport: React.FC<PedViewportProps> = ({
 
         {/* Viewport Display Toggles */}
         <div className="flex items-center gap-1">
+          {/* Multi-drawable outfit layer picker */}
+          {!compact && (
+            <button
+              onClick={() => setIsLayerPickerOpen((v) => !v)}
+              className={`px-1.5 py-0.5 rounded flex items-center gap-1 transition-colors ${
+                isLayerPickerOpen || effectiveLayers.length > 0
+                  ? 'bg-[#2563eb] text-white'
+                  : 'hover:bg-[#27272a] hover:text-white'
+              }`}
+              title="Layer additional drawables of different types (e.g. jbib + decl + lowr)"
+            >
+              <Shirt className="w-3 h-3" />
+              <span className="font-mono text-[10px]">
+                {effectiveLayers.length > 0 ? `+${effectiveLayers.length}` : 'Layer'}
+              </span>
+            </button>
+          )}
+
           {/* Textures toggle */}
           <button
             onClick={() => setShowTextures(!showTextures)}
@@ -951,6 +1177,11 @@ export const PedViewport: React.FC<PedViewportProps> = ({
               <strong>{meshStats.clothingTris.toLocaleString()}</strong> t
             </span>
           )}
+          {effectiveLayers.length > 0 && (
+            <span className="text-indigo-400">
+              • +{effectiveLayers.length} {effectiveLayers.length === 1 ? 'layer' : 'layers'}
+            </span>
+          )}
         </div>
       </div>
 
@@ -958,6 +1189,203 @@ export const PedViewport: React.FC<PedViewportProps> = ({
       <div className="flex-1 w-full relative cursor-grab active:cursor-grabbing overflow-hidden min-h-[280px]">
         {/* Dedicated mount point for Three.js canvas (ZERO React children) */}
         <div ref={canvasMountRef} className="absolute inset-0 w-full h-full" />
+
+        {/* Multi-Drawable Outfit Layer Picker Overlay */}
+        {isLayerPickerOpen && !compact && (() => {
+          const activeSlot = selectedItem?.slot ?? null;
+          const q = layerSearch.trim().toLowerCase();
+          const eligibleItems = allItems.filter((item) => {
+            if (item.gender !== 'unknown' && item.gender !== selectedGender) return false;
+            if (selectedItem && item.id === selectedItem.id) return false;
+            if (!q) return true;
+            const code = SLOT_CODE_MAP[item.slot] ?? item.slot;
+            const slotName = SLOT_NAME_MAP[item.slot] ?? item.slot;
+            return (
+              item.label.toLowerCase().includes(q) ||
+              item.drawable_file.filename.toLowerCase().includes(q) ||
+              code.toLowerCase().includes(q) ||
+              slotName.toLowerCase().includes(q)
+            );
+          });
+
+          const toggleLayer = (item: ClothItem) => {
+            if (activeSlot && item.slot === activeSlot) return; // Strictly disallow same slot as active
+            const next = { ...layeredMap };
+            if (next[item.slot]?.itemId === item.id) {
+              delete next[item.slot];
+            } else {
+              next[item.slot] = { itemId: item.id, textureIndex: 0 };
+            }
+            setLayeredMap(next);
+          };
+
+          const setLayerTex = (slot: string, textureIndex: number) => {
+            const cur = layeredMap[slot];
+            if (!cur) return;
+            setLayeredMap({ ...layeredMap, [slot]: { ...cur, textureIndex } });
+          };
+
+          const removeSlot = (slot: string) => {
+            const next = { ...layeredMap };
+            delete next[slot];
+            setLayeredMap(next);
+          };
+
+          return (
+            <div
+              onMouseDown={(e) => e.stopPropagation()}
+              onWheel={(e) => e.stopPropagation()}
+              className="absolute top-2 right-2 left-2 sm:left-auto sm:w-72 max-h-[82%] bg-[#1b1b1f]/95 backdrop-blur-md border border-[#3f3f46] rounded-lg shadow-2xl z-20 flex flex-col overflow-hidden cursor-default select-none text-[11px]"
+            >
+              <div className="px-2.5 py-2 border-b border-[#2d2d32] flex items-center justify-between bg-[#202024]">
+                <div className="flex items-center gap-1.5 font-semibold text-white">
+                  <Shirt className="w-3.5 h-3.5 text-[#3b82f6]" />
+                  <span>Multi-Drawable Preview</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  {effectiveLayers.length > 0 && (
+                    <button
+                      onClick={() => setLayeredMap({})}
+                      className="px-1.5 py-0.5 rounded text-[10px] text-red-300 hover:text-white hover:bg-red-900/50 flex items-center gap-1"
+                      title="Clear all layered drawables"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      Clear
+                    </button>
+                  )}
+                  <button
+                    onClick={() => setIsLayerPickerOpen(false)}
+                    className="p-0.5 rounded text-[#a1a1aa] hover:text-white hover:bg-[#2d2d33]"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Active & Currently Layered Summary */}
+              <div className="px-2.5 py-2 border-b border-[#2d2d32] space-y-1.5 bg-[#161619]">
+                {selectedItem ? (
+                  <div className="flex items-center justify-between gap-2 text-[10px]">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="px-1.5 py-0.5 rounded bg-[#2563eb]/25 border border-[#3b82f6]/40 text-[#93c5fd] font-mono shrink-0">
+                        {SLOT_CODE_MAP[selectedItem.slot] ?? selectedItem.slot}
+                      </span>
+                      <span className="text-white truncate font-medium" title={selectedItem.drawable_file.filename}>
+                        {selectedItem.label || selectedItem.drawable_file.filename}
+                      </span>
+                    </div>
+                    <span className="text-[9px] uppercase tracking-wider text-[#60a5fa] shrink-0">Active</span>
+                  </div>
+                ) : (
+                  <div className="text-[10px] text-[#71717a]">No active drawable selected.</div>
+                )}
+
+                {effectiveLayers.map(({ slot, item, textureIndex }) => (
+                  <div key={slot} className="flex items-center justify-between gap-1.5 text-[10px] bg-[#222227] rounded px-1.5 py-1 border border-[#32323a]">
+                    <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                      <span className="px-1.5 py-0.5 rounded bg-indigo-500/25 border border-indigo-400/40 text-indigo-200 font-mono shrink-0">
+                        {SLOT_CODE_MAP[slot] ?? slot}
+                      </span>
+                      <span className="text-[#e4e4e7] truncate" title={item.drawable_file.filename}>
+                        {item.label || item.drawable_file.filename}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      {item.textures.length > 1 && (
+                        <select
+                          value={textureIndex}
+                          onChange={(e) => setLayerTex(slot, Number(e.target.value))}
+                          className="bg-[#18181b] border border-[#3f3f46] rounded px-1 py-0.5 text-[9px] text-[#d4d4d8] font-mono"
+                          title="Texture variation"
+                        >
+                          {item.textures.map((t, idx) => (
+                            <option key={t.file.path || idx} value={idx}>
+                              #{idx}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <button
+                        onClick={() => removeSlot(slot)}
+                        className="p-0.5 rounded text-[#a1a1aa] hover:text-red-300 hover:bg-red-900/40"
+                        title="Remove layer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Search Input */}
+              <div className="px-2.5 py-1.5 border-b border-[#2d2d32] flex items-center gap-1.5 bg-[#18181b]">
+                <Search className="w-3 h-3 text-[#71717a] shrink-0" />
+                <input
+                  type="text"
+                  value={layerSearch}
+                  onChange={(e) => setLayerSearch(e.target.value)}
+                  placeholder="Filter by name or type (decl, lowr, task...)"
+                  className="w-full bg-transparent text-[11px] text-white placeholder-[#71717a] focus:outline-none"
+                />
+              </div>
+
+              {/* Eligible Drawables List */}
+              <div className="overflow-y-auto flex-1 divide-y divide-[#25252a]">
+                {eligibleItems.length === 0 ? (
+                  <div className="p-4 text-center text-[11px] text-[#71717a]">
+                    {allItems.length === 0
+                      ? 'Import drawables into your project to layer them together.'
+                      : 'No matching drawables for this ped gender.'}
+                  </div>
+                ) : (
+                  eligibleItems.map((item) => {
+                    const isSameAsActiveSlot = activeSlot !== null && item.slot === activeSlot;
+                    const isSelectedLayer = layeredMap[item.slot]?.itemId === item.id && !isSameAsActiveSlot;
+                    const code = SLOT_CODE_MAP[item.slot] ?? item.slot;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        disabled={isSameAsActiveSlot}
+                        onClick={() => toggleLayer(item)}
+                        className={`w-full px-2.5 py-1.5 flex items-center justify-between gap-2 text-left transition-colors ${
+                          isSameAsActiveSlot
+                            ? 'opacity-40 cursor-not-allowed bg-[#18181b]'
+                            : isSelectedLayer
+                            ? 'bg-indigo-600/20 hover:bg-indigo-600/30 text-white'
+                            : 'hover:bg-[#27272d] text-[#d4d4d8]'
+                        }`}
+                        title={
+                          isSameAsActiveSlot
+                            ? `Cannot layer another ${code} while a ${code} drawable is active`
+                            : isSelectedLayer
+                            ? 'Click to remove from preview'
+                            : `Preview this ${code} alongside the active drawable`
+                        }
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="px-1.5 py-0.5 rounded bg-[#27272a] border border-[#383840] text-[#a1a1aa] font-mono text-[9px] shrink-0">
+                            {code}
+                          </span>
+                          <span className="truncate">{item.label || item.drawable_file.filename}</span>
+                        </div>
+                        <span className="shrink-0 text-[9px] font-mono">
+                          {isSameAsActiveSlot ? (
+                            <span className="text-[#71717a]">same type</span>
+                          ) : isSelectedLayer ? (
+                            <Check className="w-3.5 h-3.5 text-indigo-400" />
+                          ) : layeredMap[item.slot] ? (
+                            <span className="text-[#71717a]">swap</span>
+                          ) : null}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Loading Spinner */}
         {isLoadingMesh && (

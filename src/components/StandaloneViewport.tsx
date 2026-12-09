@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { PedViewport } from './PedViewport';
+import { PedViewport, LayeredSelection } from './PedViewport';
 import { ClothItem, PedGender } from '../types/cloth';
 import { tauriInvoke } from '../lib/tauri';
 
@@ -8,6 +8,8 @@ export const StandaloneViewport: React.FC = () => {
   const [selectedGender, setSelectedGender] = useState<PedGender>('male');
   const [selectedItem, setSelectedItem] = useState<ClothItem | null>(null);
   const [selectedTextureIndex, setSelectedTextureIndex] = useState<number>(0);
+  const [allItems, setAllItems] = useState<ClothItem[]>([]);
+  const [layeredItems, setLayeredItems] = useState<Record<string, LayeredSelection>>({});
 
   useEffect(() => {
     const channel = new BroadcastChannel('opencloth_viewport_sync');
@@ -27,6 +29,8 @@ export const StandaloneViewport: React.FC = () => {
         if (data.gender) setSelectedGender(data.gender);
         if (data.item !== undefined) setSelectedItem(data.item);
         if (typeof data.textureIndex === 'number') setSelectedTextureIndex(data.textureIndex);
+        if (Array.isArray(data.allItems)) setAllItems(data.allItems);
+        if (data.layeredItems && typeof data.layeredItems === 'object') setLayeredItems(data.layeredItems);
       }
     };
 
@@ -54,6 +58,13 @@ export const StandaloneViewport: React.FC = () => {
     channel.close();
   };
 
+  const handleLayeredItemsChange = (next: Record<string, LayeredSelection>) => {
+    setLayeredItems(next);
+    const channel = new BroadcastChannel('opencloth_viewport_sync');
+    channel.postMessage({ type: 'LAYERS_CHANGED', layeredItems: next });
+    channel.close();
+  };
+
   const handleDockBack = async () => {
     const channel = new BroadcastChannel('opencloth_viewport_sync');
     channel.postMessage({ type: 'DOCK_BACK' });
@@ -76,6 +87,9 @@ export const StandaloneViewport: React.FC = () => {
         isNativeWindow={true}
         onTogglePopOut={handleDockBack}
         onClose={handleDockBack}
+        allItems={allItems}
+        layeredItems={layeredItems}
+        onLayeredItemsChange={handleLayeredItemsChange}
       />
     </div>
   );

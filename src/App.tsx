@@ -19,7 +19,7 @@ import { UpdateModal } from './components/UpdateModal';
 import { ConfirmModal, DialogRequest } from './components/ConfirmModal';
 import { ContextMenu, ContextMenuEntry, ContextMenuState } from './components/ContextMenu';
 import { CreateProjectInput, ProjectSetupModal } from './components/ProjectSetupModal';
-import { PedViewport } from './components/PedViewport';
+import { PedViewport, LayeredSelection } from './components/PedViewport';
 import { StandaloneViewport } from './components/StandaloneViewport';
 import { isTauri, tauriInvoke } from './lib/tauri';
 import {
@@ -96,6 +96,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
   const [selectedId, setSelectedId] = useState<string | null>(initialItems[0]?.id ?? null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [activeTextureIndex, setActiveTextureIndex] = useState<number>(0);
+  const [layeredItems, setLayeredItems] = useState<Record<string, LayeredSelection>>({});
 
   // Derived, so it always reflects the latest item data (e.g. after a re-index).
   const selectedItem = useMemo(
@@ -272,15 +273,34 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     }
   };
 
-  // Push current selection to the pop-out window whenever it changes, and answer its messages.
-  const syncRef = useRef({ gender: selectedGender, item: selectedItem, textureIndex: activeTextureIndex });
-  syncRef.current = { gender: selectedGender, item: selectedItem, textureIndex: activeTextureIndex };
+  // Push current selection & layers to the pop-out window whenever they change, and answer its messages.
+  const syncRef = useRef({
+    gender: selectedGender,
+    item: selectedItem,
+    textureIndex: activeTextureIndex,
+    allItems: items,
+    layeredItems,
+  });
+  syncRef.current = {
+    gender: selectedGender,
+    item: selectedItem,
+    textureIndex: activeTextureIndex,
+    allItems: items,
+    layeredItems,
+  };
 
   useEffect(() => {
     const channel = new BroadcastChannel(SYNC_CHANNEL);
-    channel.postMessage({ type: 'SYNC_STATE', gender: selectedGender, item: selectedItem, textureIndex: activeTextureIndex });
+    channel.postMessage({
+      type: 'SYNC_STATE',
+      gender: selectedGender,
+      item: selectedItem,
+      textureIndex: activeTextureIndex,
+      allItems: items,
+      layeredItems,
+    });
     channel.close();
-  }, [selectedGender, selectedItem, activeTextureIndex]);
+  }, [selectedGender, selectedItem, activeTextureIndex, items, layeredItems]);
 
   useEffect(() => {
     const channel = new BroadcastChannel(SYNC_CHANNEL);
@@ -292,6 +312,8 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
       } else if (data.type === 'GENDER_CHANGED') {
         setSelectedGender(data.gender);
         if (syncRef.current.item && syncRef.current.item.gender !== data.gender) setSelectedId(null);
+      } else if (data.type === 'LAYERS_CHANGED' && data.layeredItems) {
+        setLayeredItems(data.layeredItems);
       } else if (data.type === 'DOCK_BACK' || data.type === 'POPOUT_CLOSED') {
         setIs3DPreviewPoppedOut(false);
         setIs3DPreviewOpen(true);
@@ -1051,6 +1073,9 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
                 isPoppedOut={false}
                 onTogglePopOut={handleTogglePopOut}
                 onClose={() => setIs3DPreviewOpen(false)}
+                allItems={items}
+                layeredItems={layeredItems}
+                onLayeredItemsChange={setLayeredItems}
               />
             </div>
           </>
@@ -1068,6 +1093,9 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
           isPoppedOut={true}
           onTogglePopOut={handleTogglePopOut}
           onClose={() => setIs3DPreviewOpen(false)}
+          allItems={items}
+          layeredItems={layeredItems}
+          onLayeredItemsChange={setLayeredItems}
         />
       )}
 
