@@ -7,6 +7,8 @@ export type SelectMode = 'single' | 'toggle' | 'range';
 
 interface DrawableListProps {
   items: ClothItem[]; // already filtered by search / filter mode
+  hasProject: boolean;
+  onCreateProject: () => void;
   totalCount: number;
   conflictCount: number;
   findingCount: number;
@@ -38,6 +40,8 @@ const statusDot = (item: ClothItem) =>
 
 export const DrawableList: React.FC<DrawableListProps> = ({
   items,
+  hasProject,
+  onCreateProject,
   totalCount,
   conflictCount,
   findingCount,
@@ -123,7 +127,14 @@ export const DrawableList: React.FC<DrawableListProps> = ({
 
       {/* List */}
       <div className="flex-1 overflow-y-auto py-1 select-none">
-        {totalCount === 0 ? (
+        {!hasProject ? (
+          <div className="p-4 text-center text-[#71717a] space-y-3">
+            <p className="text-[11px] leading-relaxed">Create or open a WardrobeV project before importing clothing assets.</p>
+            <button onClick={onCreateProject} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#2563eb] hover:bg-[#1d4ed8] text-white text-[11px] font-medium">
+              <FolderOpen className="w-3.5 h-3.5" /> Setup Project
+            </button>
+          </div>
+        ) : totalCount === 0 ? (
           <div className="p-4 text-center text-[#71717a] space-y-3">
             <p className="text-[11px] leading-relaxed">No drawables yet. Add .ydd files for a ped, or import a whole folder.</p>
             <button onClick={onImportFolder} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#2b2b30] hover:bg-[#38383f] text-[#e4e4e7] border border-[#3f3f46] text-[11px]">
@@ -197,12 +208,22 @@ export const DrawableList: React.FC<DrawableListProps> = ({
         )}
       </div>
 
-      {/* Durty-style action strip under the list */}
+      {/* Action strip under the list */}
       <div className="flex items-center gap-1 p-1.5 border-t border-[#2d2d32] bg-[#1e1e21]">
-        <button onClick={() => onAdd('male')} className="flex-1 flex items-center justify-center gap-1 px-1.5 py-1 rounded hover:bg-[#2b2b30] text-[#d4d4d8] text-[11px]" title="Add drawables for mp_m_freemode_01">
+        <button
+          onClick={() => onAdd('male')}
+          disabled={!hasProject}
+          className="flex-1 flex items-center justify-center gap-1 px-1.5 py-1 rounded hover:bg-[#2b2b30] text-[#d4d4d8] text-[11px] disabled:opacity-40 disabled:cursor-not-allowed"
+          title={hasProject ? 'Add drawables for mp_m_freemode_01' : 'Create or open a project first'}
+        >
           <UserPlus className="w-3.5 h-3.5 text-[#60a5fa]" /> Male
         </button>
-        <button onClick={() => onAdd('female')} className="flex-1 flex items-center justify-center gap-1 px-1.5 py-1 rounded hover:bg-[#2b2b30] text-[#d4d4d8] text-[11px]" title="Add drawables for mp_f_freemode_01">
+        <button
+          onClick={() => onAdd('female')}
+          disabled={!hasProject}
+          className="flex-1 flex items-center justify-center gap-1 px-1.5 py-1 rounded hover:bg-[#2b2b30] text-[#d4d4d8] text-[11px] disabled:opacity-40 disabled:cursor-not-allowed"
+          title={hasProject ? 'Add drawables for mp_f_freemode_01' : 'Create or open a project first'}
+        >
           <UserPlus className="w-3.5 h-3.5 text-[#f472b6]" /> Female
         </button>
         <button

@@ -14,6 +14,7 @@ import { JoaatModal } from './components/JoaatModal';
 import { GameSetupModal, GameStatus } from './components/GameSetupModal';
 import { SettingsModal } from './components/SettingsModal';
 import { ConfirmModal, DialogRequest } from './components/ConfirmModal';
+import { CreateProjectInput, ProjectSetupModal } from './components/ProjectSetupModal';
 import { PedViewport } from './components/PedViewport';
 import { StandaloneViewport } from './components/StandaloneViewport';
 import { isTauri, tauriInvoke } from './lib/tauri';
@@ -44,6 +45,8 @@ const DEFAULT_SETTINGS: ProjectSettings = {
   target_folder: '',
   format: 'five_m_resource',
   include_inspector: false,
+  export_versioning: false,
+  export_destination: 'addon_cloth_pack',
 };
 
 const SYNC_CHANNEL = 'opencloth_viewport_sync';
@@ -65,6 +68,18 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
   const [tattoos, setTattoos] = useState<Tattoo[]>([]);
   const [settings, setSettings] = useState<ProjectSettings>(DEFAULT_SETTINGS);
   const [projectPath, setProjectPath] = useState<string | null>(null);
+  const [projectMeta, setProjectMeta] = useState<{ name: string; author: string; description: string }>({
+    name: '',
+    author: '',
+    description: '',
+  });
+  const [isProjectModalOpen, setIsProjectModalOpen] = useState<boolean>(initialItems.length === 0);
+  const hasProject = projectPath !== null;
+  const projectDir = useMemo(() => {
+    if (!projectPath) return null;
+    const idx = Math.max(projectPath.lastIndexOf('\\'), projectPath.lastIndexOf('/'));
+    return idx > 0 ? projectPath.slice(0, idx) : null;
+  }, [projectPath]);
   const [isDirty, setIsDirty] = useState(false);
   const [workspace, setWorkspace] = useState<Workspace>('clothing');
   const [studio, setStudio] = useState<{ itemId: string; textureIndex: number } | null>(null);
@@ -281,6 +296,11 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
       tauriInvoke<AppSettings>('get_app_settings')
         .then((s) => setAppSettings(s))
         .catch(() => {});
+      tauriInvoke<string | null>('get_launch_file')
+        .then((file) => {
+          if (file) openProjectAt(file);
+        })
+        .catch(() => {});
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -310,7 +330,15 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
 
   // ---- Project actions
 
+  const requireProject = (): boolean => {
+    if (hasProject) return true;
+    addLog('Create or open a WardrobeV project before importing clothing assets.', 'warn');
+    setIsProjectModalOpen(true);
+    return false;
+  };
+
   const handleOpenFolder = async () => {
+    if (!requireProject()) return;
     let path: string | null;
     if (isTauri) {
       try {
@@ -389,25 +417,58 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     setTattoos(nextTattoos);
     setSettings(nextSettings);
     setProjectPath(path);
+    setProjectMeta({
+      name: project?.name ?? '',
+      author: project?.author ?? '',
+      description: project?.description ?? '',
+    });
     setIsDirty(false);
     setSelectedId(nextItems[0]?.id ?? null);
     setSelectedIds(new Set());
     setStudio(null);
   };
 
+  const refreshAppSettings = () => {
+    if (!isTauri) return;
+    tauriInvoke<AppSettings>('get_app_settings')
+      .then((s) => setAppSettings(s))
+      .catch(() => {});
+  };
+
+  const handleNewProject = async () => {
+    if (!(await confirmDiscard())) return;
+    setIsProjectModalOpen(true);
+  };
+
   const handleCloseProject = async () => {
     if (!(await confirmDiscard())) return;
     resetProject(null, null);
-    addLog('Started a new, empty project.', 'info');
+    setIsProjectModalOpen(true);
+    addLog('Closed current project.', 'info');
   };
 
-  const handleOpenProject = async () => {
-    if (!(await confirmDiscard())) return;
+  const handleCreateProject = async (input: CreateProjectInput) => {
+    const res = await tauriInvoke<{ path: string; project: Project }>('create_project_workspace', {
+      rootDir: input.root_dir,
+      name: input.name,
+      author: input.author,
+      description: input.description,
+      packName: input.pack_name,
+      format: input.format,
+      exportVersioning: input.export_versioning,
+    });
+    resetProject(res.project, res.path);
+    setIsProjectModalOpen(false);
+    refreshAppSettings();
+    addLog(`Created project '${res.project.name}' at ${res.path}`, 'success');
+  };
+
+  const openProjectAt = async (path: string) => {
     try {
-      const path = await tauriInvoke<string | null>('pick_project_file', { save: false });
-      if (!path) return;
       const project = await tauriInvoke<Project>('load_project', { path });
       resetProject(project, path);
+      setIsProjectModalOpen(false);
+      refreshAppSettings();
       const missing = project.items.filter((i) => i.findings.some((f) => f.code === 'missing_file')).length;
       addLog(`Opened ${path} (${project.items.length} drawables, ${project.tattoos.length} tattoos).`, 'success');
       if (missing > 0) addLog(`${missing} item(s) reference files that no longer exist.`, 'warn');
@@ -420,12 +481,33 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     }
   };
 
+  const handleOpenProject = async () => {
+    if (!(await confirmDiscard())) return;
+    try {
+      const path = await tauriInvoke<string | null>('pick_project_file', { save: false });
+      if (!path) return;
+      await openProjectAt(path);
+    } catch (err) {
+      addLog(`Could not open project: ${String(err)}`, 'error');
+    }
+  };
+
   const saveTo = async (path: string) => {
-    const project: Project = { version: 1, items, tattoos, settings };
+    const project: Project = {
+      version: 1,
+      name: projectMeta.name,
+      author: projectMeta.author,
+      description: projectMeta.description,
+      recovery_mode: false,
+      items,
+      tattoos,
+      settings,
+    };
     await tauriInvoke('save_project', { path, project });
     cleanSnapshotRef.current = { items, tattoos, settings };
     setProjectPath(path);
     setIsDirty(false);
+    refreshAppSettings();
     addLog(`Saved ${path}`, 'success');
   };
 
@@ -433,9 +515,9 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     try {
       const path = await tauriInvoke<string | null>('pick_project_file', {
         save: true,
-        defaultName: `${settings.pack_name || 'clothing_project'}.ocproj`,
+        defaultName: `${settings.pack_name || 'wardrobev_project'}.wvproj`,
       });
-      if (path) await saveTo(path.toLowerCase().endsWith('.ocproj') ? path : `${path}.ocproj`);
+      if (path) await saveTo(path.toLowerCase().endsWith('.wvproj') ? path : `${path}.wvproj`);
     } catch (err) {
       addLog(`Save failed: ${String(err)}`, 'error');
     }
@@ -451,6 +533,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
   };
 
   const handleAddDrawables = async (gender: 'male' | 'female') => {
+    if (!requireProject()) return;
     try {
       const paths = await tauriInvoke<string[]>('pick_files', { kind: 'ydd' });
       if (paths.length === 0) return;
@@ -480,7 +563,13 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     }
   };
 
-  const fixContext: FixContext = { items, commit: applyRefresh, log: addLog, maxDim: appSettings.default_max_dim };
+  const fixContext: FixContext = {
+    items,
+    commit: applyRefresh,
+    log: addLog,
+    maxDim: appSettings.default_max_dim,
+    projectDir,
+  };
 
   const handleFixAll = async () => {
     if (items.length === 0) return addLog('Nothing to fix. Load some drawables first.', 'warn');
@@ -666,12 +755,13 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
   return (
     <div className="flex flex-col h-screen w-screen bg-[#18181b] text-[#f4f4f5] select-none overflow-hidden font-sans">
       <MenuBar
-        projectTitle={projectPath ? projectPath.split(/[\\/]/).pop()! : 'Untitled project'}
+        projectTitle={projectMeta.name || (projectPath ? projectPath.split(/[\\/]/).pop()! : 'No project open')}
+        hasProject={hasProject}
         isDirty={isDirty}
         workspace={workspace}
         onWorkspaceChange={setWorkspace}
         tattooCount={tattoos.length}
-        onNewProject={handleCloseProject}
+        onNewProject={handleNewProject}
         onOpenProject={handleOpenProject}
         onSaveProject={handleSaveProject}
         onSaveProjectAs={handleSaveProjectAs}
@@ -696,12 +786,20 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
       />
 
       {workspace === 'tattoos' ? (
-        <TattooWorkspace tattoos={tattoos} onChange={setTattoos} onLog={addLog} />
+        <TattooWorkspace
+          tattoos={tattoos}
+          hasProject={hasProject}
+          onRequireProject={() => setIsProjectModalOpen(true)}
+          onChange={setTattoos}
+          onLog={addLog}
+        />
       ) : (
       <div className="flex-1 flex overflow-hidden relative min-h-0">
         <div style={{ width: listPane.size }} className="shrink-0 h-full">
           <DrawableList
             items={displayedItems}
+            hasProject={hasProject}
+            onCreateProject={() => setIsProjectModalOpen(true)}
             totalCount={items.length}
             conflictCount={conflictCount}
             findingCount={findingCount}
@@ -803,6 +901,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
           <TextureStudio
             item={item}
             textureIndex={studio.textureIndex}
+            projectDir={projectDir}
             onClose={() => setStudio(null)}
             onSave={(tex) => handleStudioSave(item.id, studio.textureIndex, tex)}
           />
@@ -832,6 +931,18 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
         }}
         onBrowseGta={handleSelectGameFolder}
         onLog={addLog}
+      />
+
+      <ProjectSetupModal
+        isOpen={isProjectModalOpen}
+        canDismiss={hasProject}
+        defaultFormat={appSettings.default_export_format}
+        recentProjects={appSettings.recent_projects}
+        onClose={() => setIsProjectModalOpen(false)}
+        onCreate={handleCreateProject}
+        onOpenProject={handleOpenProject}
+        onOpenRecent={openProjectAt}
+        onBrowseFolder={handleBrowseFolder}
       />
 
       <ConfirmModal dialog={dialog} onDone={() => setDialog(null)} />

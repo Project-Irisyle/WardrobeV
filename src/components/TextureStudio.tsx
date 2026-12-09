@@ -33,6 +33,7 @@ import {
 interface TextureStudioProps {
   item: ClothItem;
   textureIndex: number;
+  projectDir?: string | null;
   onClose: () => void;
   onSave: (texture: ClothTexture) => void;
 }
@@ -105,7 +106,7 @@ function drawLayer(ctx: CanvasRenderingContext2D, layer: StudioLayer, images: Ma
   ctx.restore();
 }
 
-export const TextureStudio: React.FC<TextureStudioProps> = ({ item, textureIndex, onClose, onSave }) => {
+export const TextureStudio: React.FC<TextureStudioProps> = ({ item, textureIndex, projectDir = null, onClose, onSave }) => {
   const texture = item.textures[textureIndex];
   const basePath = texture.studio_doc?.base_path ?? texture.source_path ?? texture.file.path;
 
@@ -365,7 +366,11 @@ export const TextureStudio: React.FC<TextureStudioProps> = ({ item, textureIndex
       render(false);
       const png = canvasRef.current.toDataURL('image/png');
       render(true);
-      const gen = await tauriInvoke<GeneratedTexture>('save_studio_texture', { pngDataUrl: png, originalPath: basePath });
+      const gen = await tauriInvoke<GeneratedTexture>('save_studio_texture', {
+        pngDataUrl: png,
+        originalPath: basePath,
+        projectDir,
+      });
       const doc: StudioDoc = { base_path: basePath, layers };
       onSave({
         ...texture,

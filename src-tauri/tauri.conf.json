@@ -33,6 +33,15 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
+    ],
+    "fileAssociations": [
+      {
+        "ext": ["wvproj"],
+        "name": "WardrobeV Project",
+        "description": "WardrobeV GTA V & FiveM Clothing Project",
+        "mimeType": "application/x-wardrobev-project",
+        "role": "Editor"
+      }
     ]
   }
 }

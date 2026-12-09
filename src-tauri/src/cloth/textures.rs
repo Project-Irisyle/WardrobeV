@@ -45,6 +45,27 @@ pub fn generated_dir() -> PathBuf {
     dir
 }
 
+fn unique_name_in(dir: &Path, stem: &str, suffix: &str, ext: &str) -> PathBuf {
+    let _ = fs::create_dir_all(dir);
+    let safe: String = stem.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
+    let base = if suffix.is_empty() { safe } else { format!("{}_{}", safe, suffix) };
+    let candidate = dir.join(format!("{}.{}", base, ext));
+    if !candidate.exists() {
+        return candidate;
+    }
+    for n in 2..1000 {
+        let next = dir.join(format!("{}_{}.{}", base, n, ext));
+        if !next.exists() {
+            return next;
+        }
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    dir.join(format!("{}_{:x}.{}", base, nanos, ext))
+}
+
 fn unique_name(stem: &str, ext: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -68,9 +89,14 @@ fn generated(resp: OpResponse) -> Result<GeneratedTexture, String> {
 }
 
 /// Shrink textures above `max_dim` and rebuild all mipmaps into a new .ytd.
-pub fn optimise(path: &str, max_dim: u32) -> Result<GeneratedTexture, String> {
+/// When `cache_dir` is provided (e.g. `<Project Folder>/Cache/drawables`), writes a
+/// human-readable filename there instead of AppData.
+pub fn optimise(path: &str, max_dim: u32, cache_dir: Option<&Path>) -> Result<GeneratedTexture, String> {
     let stem = Path::new(path).file_stem().and_then(|s| s.to_str()).unwrap_or("texture");
-    let out = unique_name(stem, "ytd");
+    let out = match cache_dir {
+        Some(dir) => unique_name_in(dir, stem, "opt", "ytd"),
+        None => unique_name(stem, "ytd"),
+    };
     let out_s = out.to_string_lossy().to_string();
     generated(op(&["optimize-ytd", path, &out_s, &max_dim.to_string()])?)
 }
@@ -104,7 +130,7 @@ pub fn to_data_url(path: &str) -> Result<String, String> {
 /// Encode a Texture Studio result (PNG data URL) into a new .ytd that replaces `original_ytd`,
 /// keeping the original texture's internal name, compression family, maximum size, and any
 /// secondary textures (normal/specular/palette) that share the dictionary.
-pub fn save_png_as_ytd(png_data_url: &str, original_ytd: &str) -> Result<GeneratedTexture, String> {
+pub fn save_png_as_ytd(png_data_url: &str, original_ytd: &str, cache_dir: Option<&Path>) -> Result<GeneratedTexture, String> {
     let b64 = png_data_url
         .split_once("base64,")
         .map(|(_, b)| b)
@@ -114,7 +140,10 @@ pub fn save_png_as_ytd(png_data_url: &str, original_ytd: &str) -> Result<Generat
     fs::write(&png_path, png).map_err(|e| e.to_string())?;
 
     let stem = Path::new(original_ytd).file_stem().and_then(|s| s.to_str()).unwrap_or("texture");
-    let out = unique_name(&format!("{}_studio", stem), "ytd");
+    let out = match cache_dir {
+        Some(dir) => unique_name_in(dir, stem, "studio", "ytd"),
+        None => unique_name(&format!("{}_studio", stem), "ytd"),
+    };
     let (png_s, out_s) = (png_path.to_string_lossy().to_string(), out.to_string_lossy().to_string());
     let result = if original_ytd.to_ascii_lowercase().ends_with(".ytd") && Path::new(original_ytd).is_file() {
         op(&["replace-ytd-texture", original_ytd, &png_s, &out_s, "0"])

@@ -506,10 +506,20 @@ pub struct ExportResult {
     pub warnings: Vec<String>,
 }
 
-/// Saved project file (.ocproj). `settings` holds UI-owned options (pack name, format, ...).
+/// Saved project file (.wvproj, backward-compatible with .ocproj).
+/// `settings` holds UI-owned options (pack name, format, versioning, ...).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Project {
     pub version: u32,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub description: String,
+    /// True on the FiveM-adjusted recovery copy written inside an export folder.
+    #[serde(default)]
+    pub recovery_mode: bool,
     pub items: Vec<ClothItem>,
     #[serde(default)]
     pub tattoos: Vec<Tattoo>,

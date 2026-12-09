@@ -286,10 +286,16 @@ export interface ProjectSettings {
   target_folder: string;
   format: ExportFormat;
   include_inspector: boolean;
+  export_versioning?: boolean;
+  export_destination?: string;
 }
 
 export interface Project {
   version: number;
+  name?: string;
+  author?: string;
+  description?: string;
+  recovery_mode?: boolean;
   items: ClothItem[];
   tattoos: Tattoo[];
   settings: Partial<ProjectSettings>;

@@ -12,6 +12,8 @@ export interface FixContext {
   log: (message: string, level?: 'info' | 'warn' | 'error' | 'success') => void;
   /** Maximum texture dimension used by Optimise / Fix All (defaults to 2048). */
   maxDim?: number;
+  /** Active project root directory (writes optimised copies into `<projectDir>/Cache/drawables`). */
+  projectDir?: string | null;
 }
 
 export interface FixAction {
@@ -51,7 +53,11 @@ export function withReplacedTexture(item: ClothItem, oldPath: string, gen: Gener
 }
 
 export async function optimiseTexture(ctx: FixContext, itemId: string, path: string) {
-  const gen = await tauriInvoke<GeneratedTexture>('optimise_texture', { path, maxDim: ctx.maxDim ?? OPTIMISE_MAX_DIM });
+  const gen = await tauriInvoke<GeneratedTexture>('optimise_texture', {
+    path,
+    maxDim: ctx.maxDim ?? OPTIMISE_MAX_DIM,
+    projectDir: ctx.projectDir ?? null,
+  });
   const t = gen.textures[0];
   ctx.log(`Optimised ${path.split(/[\\/]/).pop()}${t ? `: ${t.width}x${t.height} ${t.format}, ${t.mip_levels} mips` : ''}`, 'success');
   return (items: ClothItem[]) => update(items, itemId, (i) => withReplacedTexture(i, path, gen));

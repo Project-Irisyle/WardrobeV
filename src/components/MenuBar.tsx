@@ -10,11 +10,13 @@ interface MenuEntry {
   onClick: () => void;
   danger?: boolean;
   hidden?: boolean;
+  disabled?: boolean;
 }
 type MenuItem = MenuEntry | 'separator';
 
 interface MenuBarProps {
   projectTitle: string;
+  hasProject: boolean;
   isDirty: boolean;
   workspace: Workspace;
   onWorkspaceChange: (w: Workspace) => void;
@@ -59,9 +61,9 @@ export const MenuBar: React.FC<MenuBarProps> = (p) => {
         { label: 'Save Project', shortcut: 'Ctrl+S', onClick: p.onSaveProject },
         { label: 'Save Project As...', shortcut: 'Ctrl+Shift+S', onClick: p.onSaveProjectAs },
         'separator',
-        { label: 'Import Folder...', shortcut: 'Ctrl+O', onClick: p.onOpenFolder },
-        { label: 'Add Male Drawables...', onClick: () => p.onAddDrawables('male') },
-        { label: 'Add Female Drawables...', onClick: () => p.onAddDrawables('female') },
+        { label: 'Import Folder...', shortcut: 'Ctrl+O', onClick: p.onOpenFolder, disabled: !p.hasProject },
+        { label: 'Add Male Drawables...', onClick: () => p.onAddDrawables('male'), disabled: !p.hasProject },
+        { label: 'Add Female Drawables...', onClick: () => p.onAddDrawables('female'), disabled: !p.hasProject },
         'separator',
         { label: 'Export FiveM Resource...', onClick: p.onExportFiveM },
         { label: 'Export Singleplayer DLC...', onClick: p.onExportDLC },
@@ -128,11 +130,13 @@ export const MenuBar: React.FC<MenuBarProps> = (p) => {
                     ) : entry.hidden ? null : (
                       <button
                         key={entry.label}
+                        disabled={entry.disabled}
                         onClick={() => {
+                          if (entry.disabled) return;
                           setActiveMenu(null);
                           entry.onClick();
                         }}
-                        className={`w-full text-left px-3 py-1.5 text-[12px] flex justify-between ${
+                        className={`w-full text-left px-3 py-1.5 text-[12px] flex justify-between disabled:opacity-40 disabled:cursor-not-allowed ${
                           entry.danger ? 'hover:bg-red-600 text-red-300 hover:text-white' : 'hover:bg-[#3b82f6]'
                         }`}
                       >
@@ -183,7 +187,12 @@ export const MenuBar: React.FC<MenuBarProps> = (p) => {
 
           {p.workspace === 'clothing' && (
             <>
-              <button onClick={p.onOpenFolder} className={btn}>
+              <button
+                onClick={p.onOpenFolder}
+                disabled={!p.hasProject}
+                title={p.hasProject ? 'Import clothing folder' : 'Create or open a project first'}
+                className={`${btn} disabled:opacity-40 disabled:cursor-not-allowed`}
+              >
                 <FolderOpen className="w-3.5 h-3.5 text-[#a1a1aa]" />
                 <span>Import Folder</span>
               </button>

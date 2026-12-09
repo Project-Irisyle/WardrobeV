@@ -5,6 +5,8 @@ import { tauriInvoke } from '../lib/tauri';
 
 interface TattooWorkspaceProps {
   tattoos: Tattoo[];
+  hasProject: boolean;
+  onRequireProject: () => void;
   onChange: (tattoos: Tattoo[]) => void;
   onLog: (message: string, level?: 'info' | 'warn' | 'error' | 'success') => void;
 }
@@ -90,13 +92,18 @@ const Placement: React.FC<{ tattoo: Tattoo; onChange: (patch: Partial<Tattoo>) =
   );
 };
 
-export const TattooWorkspace: React.FC<TattooWorkspaceProps> = ({ tattoos, onChange, onLog }) => {
+export const TattooWorkspace: React.FC<TattooWorkspaceProps> = ({ tattoos, hasProject, onRequireProject, onChange, onLog }) => {
   const [selectedId, setSelectedId] = useState<string | null>(tattoos[0]?.id ?? null);
   const selected = tattoos.find((t) => t.id === selectedId) ?? null;
 
   const patch = (id: string, p: Partial<Tattoo>) => onChange(tattoos.map((t) => (t.id === id ? { ...t, ...p } : t)));
 
   const addTattoos = async () => {
+    if (!hasProject) {
+      onLog('Create or open a WardrobeV project before adding tattoos.', 'warn');
+      onRequireProject();
+      return;
+    }
     try {
       const paths = await tauriInvoke<string[]>('pick_files', { kind: 'image' });
       if (paths.length === 0) return;

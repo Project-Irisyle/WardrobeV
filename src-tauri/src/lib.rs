@@ -117,16 +117,28 @@ fn pick_files(kind: String) -> Vec<String> {
 
 #[tauri::command]
 fn pick_project_file(save: bool, default_name: Option<String>) -> Option<String> {
-    let dialog = rfd::FileDialog::new().add_filter("WardrobeV project", &["ocproj"]);
     let picked = if save {
-        dialog
+        rfd::FileDialog::new()
+            .add_filter("WardrobeV project", &["wvproj"])
             .set_title("Save project")
-            .set_file_name(default_name.unwrap_or_else(|| "clothing_project.ocproj".to_string()))
+            .set_file_name(default_name.unwrap_or_else(|| "project.wvproj".to_string()))
             .save_file()
     } else {
-        dialog.set_title("Open project").pick_file()
+        rfd::FileDialog::new()
+            .add_filter("WardrobeV project", &["wvproj", "ocproj"])
+            .set_title("Open project")
+            .pick_file()
     };
     picked.map(|p| p.to_string_lossy().to_string())
+}
+
+/// If WardrobeV was launched by double-clicking a `.wvproj` / `.ocproj` file, return its path.
+#[tauri::command]
+fn get_launch_file() -> Option<String> {
+    std::env::args().skip(1).find(|arg| {
+        let lower = arg.to_ascii_lowercase();
+        (lower.ends_with(".wvproj") || lower.ends_with(".ocproj")) && Path::new(arg).is_file()
+    })
 }
 
 /// Durty-style Add Male / Add Female: append chosen drawables (with their textures
@@ -196,9 +208,10 @@ async fn annotate_items(items: Vec<ClothItem>) -> Result<Vec<ClothItem>, String>
 
 /// Fix action: downscale to `max_dim` and regenerate mipmaps into a new file.
 #[tauri::command]
-async fn optimise_texture(path: String, max_dim: Option<u32>) -> Result<GeneratedTexture, String> {
+async fn optimise_texture(path: String, max_dim: Option<u32>, project_dir: Option<String>) -> Result<GeneratedTexture, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        textures::optimise(&path, max_dim.unwrap_or(textures::MAX_RECOMMENDED_DIM))
+        let cache = project_dir.map(|d| PathBuf::from(d).join("Cache").join("drawables"));
+        textures::optimise(&path, max_dim.unwrap_or(textures::MAX_RECOMMENDED_DIM), cache.as_deref())
     })
     .await
     .map_err(|e| format!("Task failed: {}", e))?
@@ -213,21 +226,121 @@ async fn image_data_url(path: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-async fn save_studio_texture(png_data_url: String, original_path: String) -> Result<GeneratedTexture, String> {
-    tauri::async_runtime::spawn_blocking(move || textures::save_png_as_ytd(&png_data_url, &original_path))
-        .await
-        .map_err(|e| format!("Task failed: {}", e))?
+async fn save_studio_texture(
+    png_data_url: String,
+    original_path: String,
+    project_dir: Option<String>,
+) -> Result<GeneratedTexture, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let cache = project_dir.map(|d| PathBuf::from(d).join("Cache").join("drawables"));
+        textures::save_png_as_ytd(&png_data_url, &original_path, cache.as_deref())
+    })
+    .await
+    .map_err(|e| format!("Task failed: {}", e))?
+}
+
+fn relativize(base: &Path, raw: &str) -> String {
+    let p = Path::new(raw);
+    if let Ok(rel) = p.strip_prefix(base) {
+        return rel.to_string_lossy().replace('\\', "/");
+    }
+    raw.to_string()
+}
+
+fn absolutize(base: &Path, raw: &str) -> String {
+    let p = Path::new(raw);
+    if p.is_relative() && !raw.is_empty() {
+        return base.join(p).to_string_lossy().to_string();
+    }
+    raw.to_string()
+}
+
+fn rewrite_project_paths(project: &mut Project, base: &Path, to_relative: bool) {
+    let conv = |s: &str| if to_relative { relativize(base, s) } else { absolutize(base, s) };
+    for item in &mut project.items {
+        item.drawable_file.path = conv(&item.drawable_file.path);
+        if let Some(fp) = &mut item.first_person_path {
+            *fp = conv(fp);
+        }
+        for t in &mut item.textures {
+            t.file.path = conv(&t.file.path);
+            if let Some(src) = &mut t.source_path {
+                *src = conv(src);
+            }
+        }
+    }
+    for tat in &mut project.tattoos {
+        tat.image_path = conv(&tat.image_path);
+    }
+}
+
+#[derive(serde::Serialize)]
+struct CreatedProject {
+    path: String,
+    project: Project,
+}
+
+#[tauri::command]
+fn create_project_workspace(
+    root_dir: String,
+    name: String,
+    author: String,
+    description: String,
+    pack_name: String,
+    format: cloth::ExportFormat,
+    export_versioning: bool,
+) -> Result<CreatedProject, String> {
+    let safe = cloth::exporter::sanitize_pack_name(&pack_name).or_else(|_| cloth::exporter::sanitize_pack_name(&name))?;
+    let root = PathBuf::from(&root_dir);
+    fs::create_dir_all(root.join("Cache").join("drawables")).map_err(|e| e.to_string())?;
+    fs::create_dir_all(root.join("Cache").join("tattoos")).map_err(|e| e.to_string())?;
+    fs::create_dir_all(root.join("Exports")).map_err(|e| e.to_string())?;
+
+    let project_file = root.join(format!("{}.wvproj", safe));
+    let project_path = project_file.to_string_lossy().to_string();
+    let project = Project {
+        version: PROJECT_VERSION,
+        name: if name.trim().is_empty() { safe.clone() } else { name.trim().to_string() },
+        author: author.trim().to_string(),
+        description: description.trim().to_string(),
+        recovery_mode: false,
+        items: Vec::new(),
+        tattoos: Vec::new(),
+        settings: serde_json::json!({
+            "pack_name": safe,
+            "target_folder": root.join("Exports").to_string_lossy().to_string(),
+            "format": format,
+            "include_inspector": false,
+            "export_versioning": export_versioning,
+            "export_destination": safe,
+        }),
+    };
+    save_project(project_path.clone(), project.clone())?;
+    Ok(CreatedProject { path: project_path, project })
 }
 
 #[tauri::command]
 fn save_project(path: String, project: Project) -> Result<(), String> {
     let mut project = project;
     project.version = PROJECT_VERSION;
+    if let Some(parent) = Path::new(&path).parent() {
+        let _ = fs::create_dir_all(parent);
+        rewrite_project_paths(&mut project, parent, true);
+    }
     let json = serde_json::to_string_pretty(&project).map_err(|e| e.to_string())?;
     // Write to a temp file first so a failed save never truncates the existing project.
     let tmp = format!("{}.tmp", path);
     fs::write(&tmp, json).map_err(|e| format!("Failed to write {}: {}", tmp, e))?;
-    fs::rename(&tmp, &path).map_err(|e| format!("Failed to save {}: {}", path, e))
+    fs::rename(&tmp, &path).map_err(|e| format!("Failed to save {}: {}", path, e))?;
+    if !project.recovery_mode {
+        let label = if project.name.is_empty() {
+            Path::new(&path).file_stem().and_then(|s| s.to_str()).unwrap_or("Project").to_string()
+        } else {
+            project.name.clone()
+        };
+        settings::record_recent(&label, &path);
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -240,7 +353,18 @@ fn load_project(path: String) -> Result<Project, String> {
             project.version
         ));
     }
+    if let Some(parent) = Path::new(&path).parent() {
+        rewrite_project_paths(&mut project, parent, false);
+    }
     textures::check_missing_files(&mut project.items);
+    if !project.recovery_mode {
+        let label = if project.name.is_empty() {
+            Path::new(&path).file_stem().and_then(|s| s.to_str()).unwrap_or("Project").to_string()
+        } else {
+            project.name.clone()
+        };
+        settings::record_recent(&label, &path);
+    }
     Ok(project)
 }
 
@@ -424,6 +548,8 @@ pub fn run() {
             refresh_items,
             pick_files,
             pick_project_file,
+            get_launch_file,
+            create_project_workspace,
             add_drawables,
             attach_textures,
             annotate_items,
