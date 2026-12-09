@@ -1,13 +1,15 @@
 import React from 'react';
-import { X, ExternalLink } from 'lucide-react';
+import { X, ExternalLink, RefreshCw } from 'lucide-react';
 import { WardrobeVLogo } from './WardrobeVLogo';
 
 interface AboutModalProps {
   isOpen: boolean;
+  version: string;
   onClose: () => void;
+  onCheckUpdates: () => void;
 }
 
-export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
+export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, version, onClose, onCheckUpdates }) => {
   if (!isOpen) return null;
 
   return (
@@ -24,7 +26,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
           <WardrobeVLogo size="lg" />
           <div>
             <div className="text-[16px] font-bold text-white tracking-tight">WardrobeV</div>
-            <div className="text-[11px] font-mono text-[#71717a]">v0.1.0 · Project Irisyle</div>
+            <div className="text-[11px] font-mono text-[#71717a]">v{version} · Project Irisyle</div>
           </div>
           <p className="text-[11px] text-[#a1a1aa] leading-relaxed">
             A desktop studio for building, previewing, and exporting GTA V addon clothing packs for FiveM, alt:V, and Singleplayer.
@@ -32,6 +34,16 @@ export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
           <div className="w-full bg-[#18181b] border border-[#2d2d32] rounded p-2.5 text-[10px] text-[#a1a1aa] leading-relaxed">
             Licensed under <span className="text-white font-semibold">GPL-3.0</span>. Pull Requests are strongly preferred over standalone rebranded forks.
           </div>
+          <button
+            onClick={() => {
+              onClose();
+              onCheckUpdates();
+            }}
+            className="w-full py-1.5 rounded bg-[#27272a] hover:bg-[#323238] border border-[#3f3f46] text-[#e4e4e7] text-[11px] flex items-center justify-center gap-1.5"
+          >
+            <RefreshCw className="w-3.5 h-3.5 text-[#60a5fa]" />
+            Check for Updates
+          </button>
           <div className="flex items-center gap-3 pt-1 text-[11px]">
             <a
               href="https://irisyle.live"

@@ -153,6 +153,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </span>
           </label>
 
+          <label className="flex items-start gap-2 text-[11px] text-[#d4d4d8] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={draft.auto_check_updates ?? true}
+              onChange={(e) => setDraft({ ...draft, auto_check_updates: e.target.checked })}
+              className="mt-0.5"
+            />
+            <span>
+              Automatically check for updates on startup
+              <span className="block text-[10px] text-[#71717a]">
+                Checks the latest GitHub Release tag on Project-Irisyle/WardrobeV when launching.
+              </span>
+            </span>
+          </label>
+
           <div className="pt-2 border-t border-[#2d2d32] flex items-center justify-between">
             <button
               type="button"

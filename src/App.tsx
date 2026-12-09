@@ -15,6 +15,7 @@ import { GameSetupModal, GameStatus } from './components/GameSetupModal';
 import { SettingsModal } from './components/SettingsModal';
 import { GitModal } from './components/GitModal';
 import { AboutModal } from './components/AboutModal';
+import { UpdateModal } from './components/UpdateModal';
 import { ConfirmModal, DialogRequest } from './components/ConfirmModal';
 import { ContextMenu, ContextMenuEntry, ContextMenuState } from './components/ContextMenu';
 import { CreateProjectInput, ProjectSetupModal } from './components/ProjectSetupModal';
@@ -33,6 +34,7 @@ import {
   ProjectSettings,
   ScanResponse,
   Tattoo,
+  UpdateCheckResult,
 } from './types/cloth';
 
 const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -41,6 +43,7 @@ const DEFAULT_APP_SETTINGS: AppSettings = {
   default_texture_format: 'bc7',
   default_export_format: 'five_m_resource',
   git_track_cache_binaries: false,
+  auto_check_updates: true,
   recent_projects: [],
 };
 
@@ -144,6 +147,11 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [isGitModalOpen, setIsGitModalOpen] = useState(false);
   const [isAboutModalOpen, setIsAboutModalOpen] = useState(false);
+  const [appVersion, setAppVersion] = useState<string>('0.1.0');
+  const [isUpdateModalOpen, setIsUpdateModalOpen] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
+  const [updateError, setUpdateError] = useState<string | null>(null);
   const [appSettings, setAppSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
   const [dialog, setDialog] = useState<DialogRequest | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
@@ -306,11 +314,59 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     }
   };
 
+  const runUpdateCheck = async (silent: boolean) => {
+    if (!isTauri) {
+      if (!silent) {
+        setUpdateError('Auto-updater is only available in the desktop app.');
+        setIsUpdateModalOpen(true);
+      }
+      return;
+    }
+    if (!silent) {
+      setIsUpdateModalOpen(true);
+      setUpdateError(null);
+    }
+    setIsCheckingUpdate(true);
+    try {
+      const res = await tauriInvoke<UpdateCheckResult>('check_for_updates');
+      setUpdateInfo(res);
+      setUpdateError(null);
+      if (res.update_available) {
+        addLog(`Update available: ${res.tag_name} (current v${res.current_version}).`, 'info');
+        setIsUpdateModalOpen(true);
+      } else if (!silent) {
+        addLog(`WardrobeV v${res.current_version} is up to date.`, 'success');
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!silent) {
+        setUpdateError(msg);
+        addLog(`Update check failed: ${msg}`, 'warn');
+      }
+    } finally {
+      setIsCheckingUpdate(false);
+    }
+  };
+
+  const handleInstallUpdate = async (assetUrl: string, assetName: string) => {
+    addLog(`Downloading update ${assetName}...`, 'info');
+    const path = await tauriInvoke<string>('install_update', { assetUrl, assetName });
+    addLog(`Launched installer from ${path}.`, 'success');
+  };
+
   useEffect(() => {
     checkGame();
     if (isTauri) {
+      tauriInvoke<string>('get_app_version')
+        .then((v) => setAppVersion(v))
+        .catch(() => {});
       tauriInvoke<AppSettings>('get_app_settings')
-        .then((s) => setAppSettings(s))
+        .then((s) => {
+          setAppSettings(s);
+          if (s.auto_check_updates !== false) {
+            runUpdateCheck(true);
+          }
+        })
         .catch(() => {});
       tauriInvoke<string | null>('get_launch_file')
         .then((file) => {
@@ -913,6 +969,8 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
         onOpenGit={() => setIsGitModalOpen(true)}
         onOpenSettings={() => setIsSettingsModalOpen(true)}
         onOpenAbout={() => setIsAboutModalOpen(true)}
+        onCheckUpdates={() => runUpdateCheck(false)}
+        availableUpdateTag={updateInfo?.update_available ? updateInfo.tag_name : null}
         onCloseProject={handleCloseProject}
         conflictCount={conflictCount}
         totalCount={items.length}
@@ -1100,7 +1158,22 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
         onOpenSettings={() => setIsSettingsModalOpen(true)}
       />
 
-      <AboutModal isOpen={isAboutModalOpen} onClose={() => setIsAboutModalOpen(false)} />
+      <AboutModal
+        isOpen={isAboutModalOpen}
+        version={appVersion}
+        onClose={() => setIsAboutModalOpen(false)}
+        onCheckUpdates={() => runUpdateCheck(false)}
+      />
+
+      <UpdateModal
+        isOpen={isUpdateModalOpen}
+        update={updateInfo}
+        isChecking={isCheckingUpdate}
+        error={updateError}
+        onClose={() => setIsUpdateModalOpen(false)}
+        onCheckAgain={() => runUpdateCheck(false)}
+        onInstall={handleInstallUpdate}
+      />
 
       <GitModal
         isOpen={isGitModalOpen}

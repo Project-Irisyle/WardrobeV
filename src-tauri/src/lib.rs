@@ -732,6 +732,42 @@ async fn open_popout_viewport(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn get_app_version() -> String {
+    cloth::updater::CURRENT_VERSION.to_string()
+}
+
+#[tauri::command]
+async fn check_for_updates() -> Result<cloth::updater::UpdateCheckResult, String> {
+    tauri::async_runtime::spawn_blocking(cloth::updater::check_for_updates)
+        .await
+        .map_err(|e| format!("Update check task failed: {}", e))?
+}
+
+#[tauri::command]
+async fn install_update(
+    app: tauri::AppHandle,
+    asset_url: String,
+    asset_name: String,
+) -> Result<String, String> {
+    let (dest, should_exit) = tauri::async_runtime::spawn_blocking(move || {
+        cloth::updater::download_and_launch_installer(&asset_url, &asset_name)
+    })
+    .await
+    .map_err(|e| format!("Update download task failed: {}", e))??;
+
+    let path_str = dest.to_string_lossy().to_string();
+    if should_exit {
+        // Exit shortly after returning so the frontend gets the OK response and
+        // the Windows installer can overwrite the app binary without file locks.
+        tauri::async_runtime::spawn(async move {
+            std::thread::sleep(std::time::Duration::from_millis(600));
+            app.exit(0);
+        });
+    }
+    Ok(path_str)
+}
+
+#[tauri::command]
 async fn close_popout_viewport(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("ped-viewport") {
         let _ = win.close();
@@ -791,7 +827,10 @@ pub fn run() {
             git_status,
             git_init,
             git_commit,
-            git_restore_file
+            git_restore_file,
+            get_app_version,
+            check_for_updates,
+            install_update
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

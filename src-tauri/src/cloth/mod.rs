@@ -11,6 +11,7 @@ pub mod scanner;
 pub mod settings;
 pub mod textures;
 pub mod types;
+pub mod updater;
 
 pub use exporter::ClothExporter;
 pub use game_extractor::{GameDetectionResult, GameExtractor};

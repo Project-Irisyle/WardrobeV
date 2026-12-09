@@ -295,7 +295,22 @@ export interface AppSettings {
   default_texture_format: string;
   default_export_format: ExportFormat;
   git_track_cache_binaries: boolean;
+  auto_check_updates: boolean;
   recent_projects: RecentProject[];
+}
+
+export interface UpdateCheckResult {
+  current_version: string;
+  latest_version: string;
+  tag_name: string;
+  update_available: boolean;
+  release_name: string;
+  release_notes: string;
+  release_url: string;
+  published_at: string | null;
+  asset_name: string | null;
+  asset_url: string | null;
+  asset_size: number | null;
 }
 
 export interface ProjectSettings {

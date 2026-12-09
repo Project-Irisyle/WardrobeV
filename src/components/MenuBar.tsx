@@ -39,6 +39,8 @@ interface MenuBarProps {
   onOpenGit: () => void;
   onOpenSettings: () => void;
   onOpenAbout: () => void;
+  onCheckUpdates: () => void;
+  availableUpdateTag?: string | null;
   onCloseProject: () => void;
   conflictCount: number;
   totalCount: number;
@@ -110,7 +112,11 @@ export const MenuBar: React.FC<MenuBarProps> = (p) => {
     {
       id: 'help',
       label: 'Help',
-      items: [{ label: 'About WardrobeV', onClick: p.onOpenAbout }],
+      items: [
+        { label: 'Check for Updates...', onClick: p.onCheckUpdates },
+        'separator',
+        { label: 'About WardrobeV', onClick: p.onOpenAbout },
+      ],
     },
   ];
 
@@ -160,6 +166,15 @@ export const MenuBar: React.FC<MenuBarProps> = (p) => {
         </div>
 
         <div className="flex items-center gap-3 text-[11px] text-[#a1a1aa] pr-2">
+          {p.availableUpdateTag && (
+            <button
+              onClick={p.onCheckUpdates}
+              className="px-2 py-0.5 rounded bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-300 font-medium text-[10px] transition-colors"
+              title="A newer WardrobeV release is available"
+            >
+              Update {p.availableUpdateTag}
+            </button>
+          )}
           <span className="font-mono text-[#d4d4d8]" title="Project">
             {p.projectTitle}
             {p.isDirty ? ' •' : ''}
