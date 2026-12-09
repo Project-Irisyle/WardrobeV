@@ -33,6 +33,32 @@ export async function addDummyDrawables(ctx: FixContext, gender: PedGender, slot
   return created.map((c) => c.id);
 }
 
+/**
+ * Copy a drawable to a new slot at the end of its component: same model and textures, its
+ * own slot number. Returns the copy's id.
+ */
+export async function duplicateDrawable(ctx: FixContext, itemId: string): Promise<string | null> {
+  const src = ctx.getItems().find((i) => i.id === itemId);
+  if (!src || src.slot === 'unknown') return null;
+  const id = `${src.id}#copy-${Date.now().toString(36)}`;
+  let index = 0;
+  await ctx.commit((items) => {
+    const latest = items.find((i) => i.id === itemId);
+    if (!latest) return items;
+    index = nextIndexAtEnd(items, latest.gender, latest.slot);
+    const copy: ClothItem = {
+      ...structuredClone(latest),
+      id,
+      label: latest.label ? `${latest.label} (copy)` : '',
+      drawable_index: index,
+      findings: latest.findings.filter((f) => f.code !== 'slot_collision'),
+    };
+    return [...items, copy];
+  });
+  ctx.log(`Duplicated ${src.label || src.drawable_file.filename} to #${String(index).padStart(3, '0')}`, 'success');
+  return id;
+}
+
 /** Add dummy textures (placeholders that hold a letter) after a drawable's textures. */
 export async function addDummyTextures(ctx: FixContext, itemId: string, count = 1) {
   const created = await tauriInvoke<ClothTexture[]>('create_dummy_textures', { count, projectDir: ctx.projectDir ?? null });

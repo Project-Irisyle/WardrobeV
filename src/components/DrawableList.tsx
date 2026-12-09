@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Copy, FolderOpen, Glasses, Hash, Search, Shirt, SquareDashed, Trash2, UserPlus, Users } from 'lucide-react';
+import { ChevronDown, ChevronRight, Copy, CopyPlus, FolderOpen, Glasses, Hash, Search, Shirt, SquareDashed, Trash2, UserPlus, Users } from 'lucide-react';
 import { ClothItem, ComponentSlot, PedGender, SLOT_INFO } from '../types/cloth';
 import { ContextMenuEntry } from './ContextMenu';
 
@@ -23,6 +23,8 @@ interface DrawableListProps {
   onRevealPath?: (path: string) => void;
   onChangeGender?: (item: ClothItem, gender: PedGender) => void;
   onContextMenu?: (x: number, y: number, items: ContextMenuEntry[]) => void;
+  /** Copy a drawable to a new slot at the end of its component. */
+  onDuplicate?: (item: ClothItem) => void;
   /** Add a dummy slot at the end of a component. */
   onAddDummy?: (gender: PedGender, slot: ComponentSlot) => void;
   searchQuery: string;
@@ -62,6 +64,7 @@ export const DrawableList: React.FC<DrawableListProps> = ({
   onRevealPath,
   onChangeGender,
   onContextMenu,
+  onDuplicate,
   onAddDummy,
   searchQuery,
   onSearchChange,
@@ -265,6 +268,13 @@ export const DrawableList: React.FC<DrawableListProps> = ({
                                   );
                                   if (item.slot !== 'unknown') {
                                     const end = String(Math.max(...s.items.map((i) => i.drawable_index)) + 1).padStart(3, '0');
+                                    if (onDuplicate && !item.reserved) {
+                                      entries.push({
+                                        label: `Duplicate to New Slot (#${end})`,
+                                        icon: <CopyPlus className="w-3.5 h-3.5" />,
+                                        onClick: () => onDuplicate(item),
+                                      });
+                                    }
                                     if (onAddDummy) {
                                       entries.push({
                                         label: `Add Dummy Slot (#${end})`,

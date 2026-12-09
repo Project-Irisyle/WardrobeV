@@ -3,7 +3,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { MenuBar, Workspace } from './components/MenuBar';
 import { TattooWorkspace } from './components/TattooWorkspace';
 import { FixContext, ItemsUpdate, StaleSource, bakeSources, findStaleSources, fixAll } from './lib/fixes';
-import { addDummyDrawables } from './lib/drawables';
+import { addDummyDrawables, duplicateDrawable } from './lib/drawables';
 import { DrawableList, FilterMode, SelectMode } from './components/DrawableList';
 import { ResizeHandle, usePaneSize } from './components/Resizable';
 import { StatusBar } from './components/StatusBar';
@@ -1100,6 +1100,13 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     rangeAnchorRef.current = item.id;
     handleSelectItem(item);
   };
+  const handleDuplicate = async (item: ClothItem) => {
+    try {
+      selectById(await duplicateDrawable(fixContext, item.id));
+    } catch (err) {
+      addLog(`Could not duplicate the drawable: ${String(err)}`, 'error');
+    }
+  };
   const handleAddDummy = async (gender: PedGender, slot: ComponentSlot) => {
     try {
       const [id] = await addDummyDrawables(fixContext, gender, slot);
@@ -1249,6 +1256,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
               })
             }
             onContextMenu={openContextMenu}
+            onDuplicate={handleDuplicate}
             onAddDummy={handleAddDummy}
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
