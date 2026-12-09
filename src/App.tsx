@@ -3,7 +3,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { MenuBar, Workspace } from './components/MenuBar';
 import { TattooWorkspace } from './components/TattooWorkspace';
 import { FixContext, ItemsUpdate, StaleSource, bakeSources, findStaleSources, fixAll } from './lib/fixes';
-import { addDummyDrawables, duplicateDrawable } from './lib/drawables';
+import { addDummyDrawables, duplicateDrawable, reorderDrawables } from './lib/drawables';
 import { DrawableList, FilterMode, SelectMode } from './components/DrawableList';
 import { ResizeHandle, usePaneSize } from './components/Resizable';
 import { StatusBar } from './components/StatusBar';
@@ -1115,6 +1115,8 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
       addLog(`Could not add a dummy slot: ${String(err)}`, 'error');
     }
   };
+  const handleReorder = (orderedIds: string[]) =>
+    reorderDrawables(fixContext, orderedIds).catch((err) => addLog(`Could not reorder: ${String(err)}`, 'error'));
 
   const handleRemoveSelected = async () => {
     const ids = selectedIds.size > 0 ? new Set(selectedIds) : selectedId ? new Set([selectedId]) : new Set<string>();
@@ -1258,6 +1260,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
             onContextMenu={openContextMenu}
             onDuplicate={handleDuplicate}
             onAddDummy={handleAddDummy}
+            onReorder={handleReorder}
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
             filterMode={filterMode}

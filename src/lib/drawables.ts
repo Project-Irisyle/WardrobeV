@@ -59,6 +59,20 @@ export async function duplicateDrawable(ctx: FixContext, itemId: string): Promis
   return id;
 }
 
+/**
+ * Put drawables of one ped and component in a new order. They swap slot numbers among
+ * themselves (the set of numbers stays the same), and the export follows that order.
+ */
+export async function reorderDrawables(ctx: FixContext, orderedIds: string[]) {
+  await ctx.commit((items) => {
+    const group = items.filter((i) => orderedIds.includes(i.id));
+    const numbers = group.map((i) => i.drawable_index).sort((a, b) => a - b);
+    const ids = orderedIds.filter((id) => group.some((i) => i.id === id));
+    const next = new Map(ids.map((id, k) => [id, numbers[k]]));
+    return items.map((i) => (next.has(i.id) ? { ...i, drawable_index: next.get(i.id)! } : i));
+  });
+}
+
 /** Add dummy textures (placeholders that hold a letter) after a drawable's textures. */
 export async function addDummyTextures(ctx: FixContext, itemId: string, count = 1) {
   const created = await tauriInvoke<ClothTexture[]>('create_dummy_textures', { count, projectDir: ctx.projectDir ?? null });

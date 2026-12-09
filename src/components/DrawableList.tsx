@@ -27,6 +27,8 @@ interface DrawableListProps {
   onDuplicate?: (item: ClothItem) => void;
   /** Add a dummy slot at the end of a component. */
   onAddDummy?: (gender: PedGender, slot: ComponentSlot) => void;
+  /** New order (top to bottom) of drawables of one ped and component. */
+  onReorder?: (orderedIds: string[]) => void;
   searchQuery: string;
   onSearchChange: (q: string) => void;
   filterMode: FilterMode;
@@ -66,6 +68,7 @@ export const DrawableList: React.FC<DrawableListProps> = ({
   onContextMenu,
   onDuplicate,
   onAddDummy,
+  onReorder,
   searchQuery,
   onSearchChange,
   filterMode,
@@ -86,7 +89,13 @@ export const DrawableList: React.FC<DrawableListProps> = ({
       PEDS.map((ped) => {
         const pedItems = items.filter((i) => i.gender === ped.gender);
         const slots = [...SLOT_INFO.map((s) => ({ slot: s.slot, title: `${s.code} · ${s.name}` })), { slot: 'unknown' as const, title: 'Unrecognised' }]
-          .map((s) => ({ ...s, items: pedItems.filter((i) => i.slot === s.slot) }))
+          .map((s) => ({
+            ...s,
+            // Slot-number order, which is the export order.
+            items: pedItems
+              .filter((i) => i.slot === s.slot)
+              .sort((a, b) => a.drawable_index - b.drawable_index || a.id.localeCompare(b.id)),
+          }))
           .filter((s) => s.items.length > 0);
         return { ...ped, count: pedItems.length, slots };
       }),
@@ -102,6 +111,70 @@ export const DrawableList: React.FC<DrawableListProps> = ({
     }
     return ids;
   }, [groups, collapsed]);
+
+  // Drag a row up or down within its component to reorder (renumbers the drawables).
+  const dragRef = useRef<{ id: string; group: string; x: number; y: number; dragging: boolean } | null>(null);
+  const suppressClickRef = useRef(false);
+  const [dropAt, setDropAt] = useState<{ group: string; index: number } | null>(null);
+  /** Insertion point (0..rows) in a group's rows for a pointer at `y`. */
+  const insertionAt = (group: string, y: number) => {
+    const rows = listRef.current?.querySelectorAll<HTMLElement>(`[data-group="${CSS.escape(group)}"] [data-item-id]`) ?? [];
+    let k = 0;
+    for (const row of rows) {
+      const r = row.getBoundingClientRect();
+      if (y < r.top + r.height / 2) return k;
+      k++;
+    }
+    return k;
+  };
+  const startDrag = (e: React.PointerEvent, item: ClothItem) => {
+    if (e.button !== 0 || !onReorder || item.slot === 'unknown') return;
+    dragRef.current = { id: item.id, group: `${item.gender}:${item.slot}`, x: e.clientX, y: e.clientY, dragging: false };
+    const move = (ev: PointerEvent) => {
+      const d = dragRef.current;
+      if (!d) return;
+      if (!d.dragging && Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 4) d.dragging = true;
+      if (!d.dragging) return;
+      setDropAt({ group: d.group, index: insertionAt(d.group, ev.clientY) });
+      const box = listRef.current?.getBoundingClientRect();
+      if (box && ev.clientY < box.top + 16) listRef.current!.scrollTop -= 8;
+      else if (box && ev.clientY > box.bottom - 16) listRef.current!.scrollTop += 8;
+    };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
+      const d = dragRef.current;
+      dragRef.current = null;
+      setDropAt(null);
+      if (!d?.dragging) return;
+      // Swallow the click that ends the drag (it fires before this timeout).
+      suppressClickRef.current = true;
+      setTimeout(() => (suppressClickRef.current = false), 0);
+      const [gender, slot] = d.group.split(':');
+      const group = groups.find((p) => p.gender === gender)?.slots.find((s) => s.slot === slot);
+      if (!group) return;
+      const ids = group.items.map((i) => i.id);
+      const from = ids.indexOf(d.id);
+      let to = insertionAt(d.group, ev.clientY);
+      if (from < 0) return;
+      if (to > from) to--;
+      if (to === from) return;
+      ids.splice(from, 1);
+      ids.splice(to, 0, d.id);
+      onReorder?.(ids);
+    };
+    const cancel = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
+      dragRef.current = null;
+      setDropAt(null);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
+  };
 
   // Keyboard: Up / Down / Home / End move the selection, with Shift to extend it.
   const listRef = useRef<HTMLDivElement>(null);
@@ -205,7 +278,7 @@ export const DrawableList: React.FC<DrawableListProps> = ({
                     const key = `${ped.gender}:${s.slot}`;
                     const nextNumber = String(Math.max(...s.items.map((i) => i.drawable_index)) + 1).padStart(3, '0');
                     return (
-                      <div key={key}>
+                      <div key={key} data-group={key}>
                         <button
                           onClick={() => toggle(key)}
                           onContextMenu={(e) => {
@@ -226,15 +299,28 @@ export const DrawableList: React.FC<DrawableListProps> = ({
                           <span className="ml-auto font-mono text-[10px] text-[#71717a]">{s.items.length}</span>
                         </button>
                         {!collapsed.has(key) &&
-                          s.items.map((item) => {
+                          s.items.map((item, rowIndex) => {
                             const isActive = item.id === selectedId;
                             const isChecked = selectedIds.has(item.id);
                             const Icon = item.reserved ? SquareDashed : item.slot.startsWith('prop_') ? Glasses : Shirt;
+                            const dropLine =
+                              dropAt?.group === key && (dropAt.index === rowIndex || (dropAt.index === s.items.length && rowIndex === s.items.length - 1))
+                                ? dropAt.index === rowIndex
+                                  ? 'shadow-[inset_0_2px_0_#3b82f6]'
+                                  : 'shadow-[inset_0_-2px_0_#3b82f6]'
+                                : '';
                             return (
                               <div
                                 key={item.id}
                                 data-item-id={item.id}
-                                onClick={(e) => onSelect(item.id, e.shiftKey ? 'range' : e.ctrlKey || e.metaKey ? 'toggle' : 'single', orderedIds)}
+                                onPointerDown={(e) => startDrag(e, item)}
+                                onClick={(e) => {
+                                  if (suppressClickRef.current) {
+                                    suppressClickRef.current = false;
+                                    return;
+                                  }
+                                  onSelect(item.id, e.shiftKey ? 'range' : e.ctrlKey || e.metaKey ? 'toggle' : 'single', orderedIds);
+                                }}
                                 onContextMenu={(e) => {
                                   e.preventDefault();
                                   e.stopPropagation();
@@ -301,7 +387,7 @@ export const DrawableList: React.FC<DrawableListProps> = ({
                                   onContextMenu?.(e.clientX, e.clientY, entries);
                                 }}
                                 title={item.drawable_file.path}
-                                className={`flex items-center gap-1.5 pl-9 pr-2 py-[3px] cursor-pointer ${
+                                className={`flex items-center gap-1.5 pl-9 pr-2 py-[3px] cursor-pointer ${dropLine} ${
                                   isActive
                                     ? 'bg-[#264f78] text-white'
                                     : isChecked
