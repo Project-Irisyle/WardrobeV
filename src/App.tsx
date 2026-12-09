@@ -882,8 +882,12 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     addLog(`Re-indexing every component sequentially from #${baseIndex}...`, 'info');
     try {
       const resolved = await tauriInvoke<ClothItem[]>('auto_resolve_conflicts', { items: itemsRef.current, baseIndex });
-      setItems(resolved);
-      const remaining = resolved.filter((i) => i.status === 'conflict').length;
+      // Apply only the new slot numbers, onto the latest list, so edits made meanwhile survive.
+      const slots = new Map(resolved.map((i) => [i.id, i.drawable_index]));
+      await commitItems((latest) =>
+        latest.map((i) => (slots.has(i.id) ? { ...i, drawable_index: slots.get(i.id)! } : i))
+      );
+      const remaining = itemsRef.current.filter((i) => i.status === 'conflict').length;
       addLog(
         remaining === 0 ? 'Re-indexing complete. No slot collisions remain.' : `Re-indexing complete. ${remaining} conflicts remain.`,
         remaining === 0 ? 'success' : 'warn'
