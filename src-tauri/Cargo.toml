@@ -1,6 +1,6 @@
 [package]
 name = "wardrobev"
-version = "0.2.0"
+version = "0.2.1"
 description = "WardrobeV — GTA V & FiveM addon clothing pack studio"
 authors = ["Project Irisyle"]
 license = "GPL-3.0-only"
