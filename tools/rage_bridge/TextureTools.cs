@@ -110,23 +110,26 @@ public static class TextureTools
         return p;
     }
 
-    private static bool HasAlpha(Rgba img)
+    /// <summary>Map a user/CLI format string to BCnEncoder CompressionFormat. Defaults to BC7.</summary>
+    public static CompressionFormat ParseFormat(string? formatHint, Rgba img)
     {
-        for (int i = 3; i < img.Pixels.Length; i += 4)
-            if (img.Pixels[i] < 250) return true;
-        return false;
+        var key = (formatHint ?? "bc7").Trim().ToLowerInvariant();
+        return key switch
+        {
+            "bc7" or "d3dfmt_bc7" or "auto" or "" => CompressionFormat.Bc7,
+            "bc1" or "dxt1" or "d3dfmt_dxt1" => CompressionFormat.Bc1,
+            "bc1a" or "dxt1a" => CompressionFormat.Bc1WithAlpha,
+            "bc2" or "dxt3" or "d3dfmt_dxt3" => CompressionFormat.Bc2,
+            "bc3" or "dxt5" or "d3dfmt_dxt5" => CompressionFormat.Bc3,
+            "bc4" or "ati1" or "d3dfmt_ati1" => CompressionFormat.Bc4,
+            "bc5" or "ati2" or "d3dfmt_ati2" => CompressionFormat.Bc5,
+            "rgba" or "a8b8g8r8" or "d3dfmt_a8b8g8r8" => CompressionFormat.Rgba,
+            "bgra" or "a8r8g8b8" or "d3dfmt_a8r8g8b8" => CompressionFormat.Bgra,
+            _ => CompressionFormat.Bc7,
+        };
     }
 
-    private static CompressionFormat PickFormat(TextureFormat? original, Rgba img) => original switch
-    {
-        TextureFormat.D3DFMT_DXT1 => HasAlpha(img) ? CompressionFormat.Bc3 : CompressionFormat.Bc1,
-        TextureFormat.D3DFMT_BC7 => CompressionFormat.Bc7,
-        TextureFormat.D3DFMT_ATI2 => CompressionFormat.Bc5,
-        TextureFormat.D3DFMT_ATI1 => CompressionFormat.Bc4,
-        _ => CompressionFormat.Bc3,
-    };
-
-    /// <summary>Encode RGBA to a BCn texture with a full mip chain and wrap it as a CodeWalker Texture.</summary>
+    /// <summary>Encode RGBA to any GTA V BCn or uncompressed format with a full mip chain.</summary>
     public static Texture Encode(Rgba img, string name, CompressionFormat format)
     {
         var encoder = new BcEncoder();
@@ -162,9 +165,10 @@ public static class TextureTools
 
     /// <summary>
     /// Rebuild every texture in a .ytd: shrink anything larger than maxDim (keeping aspect,
-    /// power-of-two sizes) and regenerate mipmaps. The input file is not modified.
+    /// power-of-two sizes), convert to `formatHint` (defaults to BC7), and regenerate mipmaps.
+    /// The input file is not modified.
     /// </summary>
-    public static TextureOpResponse OptimizeYtd(string input, string output, int maxDim)
+    public static TextureOpResponse OptimizeYtd(string input, string output, int maxDim, string formatHint = "bc7")
     {
         var ytd = new YtdFile();
         ytd.Load(File.ReadAllBytes(input));
@@ -177,9 +181,36 @@ public static class TextureTools
         {
             var img = Decode(t) ?? throw new Exception($"Cannot decode texture '{t.Name}' ({t.Format})");
             int w = FloorPow2(img.Width), h = FloorPow2(img.Height);
-            while (w > maxDim || h > maxDim) { w = Math.Max(4, w / 2); h = Math.Max(4, h / 2); }
+            while (maxDim > 0 && (w > maxDim || h > maxDim)) { w = Math.Max(4, w / 2); h = Math.Max(4, h / 2); }
             var resized = (w != img.Width || h != img.Height) ? Resize(img, w, h) : img;
-            rebuilt.Add(Encode(resized, t.Name ?? "texture", PickFormat(t.Format, resized)));
+            // Preserve BC5 for normal maps unless the caller explicitly requested a non-default format.
+            var fmt = (t.Format == TextureFormat.D3DFMT_ATI2 && (formatHint == "auto" || formatHint == "bc7"))
+                ? CompressionFormat.Bc5
+                : ParseFormat(formatHint, resized);
+            rebuilt.Add(Encode(resized, t.Name ?? "texture", fmt));
+        }
+
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
+        File.WriteAllBytes(output, SaveYtd(rebuilt));
+        return new TextureOpResponse { OutputPath = output, Textures = rebuilt.Select(Info).ToList() };
+    }
+
+    /// <summary>Convert all textures in a .ytd to a target GTA V pixel format without downscaling.</summary>
+    public static TextureOpResponse ConvertYtd(string input, string output, string targetFormat)
+    {
+        var ytd = new YtdFile();
+        ytd.Load(File.ReadAllBytes(input));
+        var items = ytd.TextureDict?.Textures?.data_items;
+        if (items == null || items.Length == 0)
+            return new TextureOpResponse { Status = "error", Error = "Texture dictionary is empty" };
+
+        var rebuilt = new List<Texture>();
+        foreach (var t in items)
+        {
+            var img = Decode(t) ?? throw new Exception($"Cannot decode texture '{t.Name}' ({t.Format})");
+            int w = Math.Max(4, FloorPow2(img.Width)), h = Math.Max(4, FloorPow2(img.Height));
+            var sized = (w != img.Width || h != img.Height) ? Resize(img, w, h) : img;
+            rebuilt.Add(Encode(sized, t.Name ?? "texture", ParseFormat(targetFormat, sized)));
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
@@ -197,7 +228,7 @@ public static class TextureTools
 
     /// <summary>
     /// Build a single-texture .ytd from an image. The image is fitted to power-of-two
-    /// dimensions (at most maxDim). `formatHint` is "bc1", "bc3", "bc7" or "auto".
+    /// dimensions (at most maxDim). Defaults to BC7.
     /// </summary>
     public static TextureOpResponse ImageToYtd(string imagePath, string output, string textureName, string formatHint, int maxDim)
     {
@@ -205,13 +236,7 @@ public static class TextureTools
         int w = CeilPow2(img.Width), h = CeilPow2(img.Height);
         while (w > maxDim || h > maxDim) { w = Math.Max(4, w / 2); h = Math.Max(4, h / 2); }
         var sized = (w != img.Width || h != img.Height) ? Resize(img, w, h) : img;
-        var format = formatHint switch
-        {
-            "bc1" => HasAlpha(sized) ? CompressionFormat.Bc3 : CompressionFormat.Bc1,
-            "bc7" => CompressionFormat.Bc7,
-            "bc3" => CompressionFormat.Bc3,
-            _ => HasAlpha(sized) ? CompressionFormat.Bc3 : CompressionFormat.Bc1,
-        };
+        var format = ParseFormat(formatHint, sized);
         var tex = Encode(sized, textureName, format);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
         File.WriteAllBytes(output, SaveYtd(new List<Texture> { tex }));
@@ -281,24 +306,24 @@ public static class TextureTools
     /// Replace only the diffuse texture in an existing .ytd with an edited image, preserving
     /// any normal/specular/palette maps that share the dictionary.
     /// </summary>
-    public static TextureOpResponse ReplaceTextureInYtd(string originalYtd, string imagePath, string output, int maxDim)
+    public static TextureOpResponse ReplaceTextureInYtd(string originalYtd, string imagePath, string output, int maxDim, string formatHint = "bc7")
     {
         if (!File.Exists(originalYtd))
-            return ImageToYtd(imagePath, output, "diffuse", "auto", maxDim);
+            return ImageToYtd(imagePath, output, "diffuse", formatHint, maxDim);
 
         var ytd = new YtdFile();
         ytd.Load(File.ReadAllBytes(originalYtd));
         var items = ytd.TextureDict?.Textures?.data_items;
         var target = SelectDiffuse(items);
         if (items == null || target == null)
-            return ImageToYtd(imagePath, output, "diffuse", "auto", maxDim);
+            return ImageToYtd(imagePath, output, "diffuse", formatHint, maxDim);
 
         var img = LoadImage(imagePath);
         int cap = maxDim > 0 ? maxDim : Math.Max(4, Math.Max((int)target.Width, (int)target.Height));
         int w = CeilPow2(img.Width), h = CeilPow2(img.Height);
         while (w > cap || h > cap) { w = Math.Max(4, w / 2); h = Math.Max(4, h / 2); }
         var sized = (w != img.Width || h != img.Height) ? Resize(img, w, h) : img;
-        var replacement = Encode(sized, target.Name ?? "diffuse", PickFormat(target.Format, sized));
+        var replacement = Encode(sized, target.Name ?? "diffuse", ParseFormat(formatHint, sized));
 
         var rebuilt = new List<Texture>(items.Length);
         bool replaced = false;

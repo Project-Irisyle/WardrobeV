@@ -9,6 +9,10 @@ fn default_max_dim() -> u32 {
     2048
 }
 
+fn default_texture_format() -> String {
+    "bc7".to_string()
+}
+
 fn default_export_format() -> ExportFormat {
     ExportFormat::FiveMResource
 }
@@ -26,6 +30,8 @@ pub struct AppSettings {
     pub gta_path: Option<String>,
     #[serde(default = "default_max_dim")]
     pub default_max_dim: u32,
+    #[serde(default = "default_texture_format")]
+    pub default_texture_format: String,
     #[serde(default = "default_export_format")]
     pub default_export_format: ExportFormat,
     #[serde(default)]
@@ -39,6 +45,7 @@ impl Default for AppSettings {
         Self {
             gta_path: None,
             default_max_dim: default_max_dim(),
+            default_texture_format: default_texture_format(),
             default_export_format: default_export_format(),
             git_track_cache_binaries: false,
             recent_projects: Vec::new(),

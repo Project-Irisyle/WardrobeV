@@ -88,17 +88,30 @@ fn generated(resp: OpResponse) -> Result<GeneratedTexture, String> {
     Ok(GeneratedTexture { path: resp.output_path, size_bytes: size, textures: resp.textures })
 }
 
-/// Shrink textures above `max_dim` and rebuild all mipmaps into a new .ytd.
+/// Shrink textures above `max_dim`, convert to `format` (defaults to "bc7"), and rebuild all mipmaps into a new .ytd.
 /// When `cache_dir` is provided (e.g. `<Project Folder>/Cache/drawables`), writes a
 /// human-readable filename there instead of AppData.
-pub fn optimise(path: &str, max_dim: u32, cache_dir: Option<&Path>) -> Result<GeneratedTexture, String> {
+pub fn optimise(path: &str, max_dim: u32, format: &str, cache_dir: Option<&Path>) -> Result<GeneratedTexture, String> {
     let stem = Path::new(path).file_stem().and_then(|s| s.to_str()).unwrap_or("texture");
     let out = match cache_dir {
         Some(dir) => unique_name_in(dir, stem, "opt", "ytd"),
         None => unique_name(stem, "ytd"),
     };
     let out_s = out.to_string_lossy().to_string();
-    generated(op(&["optimize-ytd", path, &out_s, &max_dim.to_string()])?)
+    generated(op(&["optimize-ytd", path, &out_s, &max_dim.to_string(), format])?)
+}
+
+/// Convert all textures in a `.ytd` to a target GTA V pixel format (bc7, bc3/dxt5, bc2/dxt3,
+/// bc1/dxt1, bc4/ati1, bc5/ati2, rgba, bgra) without downscaling.
+pub fn convert_format(path: &str, format: &str, cache_dir: Option<&Path>) -> Result<GeneratedTexture, String> {
+    let stem = Path::new(path).file_stem().and_then(|s| s.to_str()).unwrap_or("texture");
+    let suffix = format.to_ascii_lowercase();
+    let out = match cache_dir {
+        Some(dir) => unique_name_in(dir, stem, &suffix, "ytd"),
+        None => unique_name(&format!("{}_{}", stem, suffix), "ytd"),
+    };
+    let out_s = out.to_string_lossy().to_string();
+    generated(op(&["convert-ytd", path, &out_s, format])?)
 }
 
 /// Decode the diffuse texture of a .ytd (or read an image file, including TGA) as a data URL.
@@ -130,7 +143,12 @@ pub fn to_data_url(path: &str) -> Result<String, String> {
 /// Encode a Texture Studio result (PNG data URL) into a new .ytd that replaces `original_ytd`,
 /// keeping the original texture's internal name, compression family, maximum size, and any
 /// secondary textures (normal/specular/palette) that share the dictionary.
-pub fn save_png_as_ytd(png_data_url: &str, original_ytd: &str, cache_dir: Option<&Path>) -> Result<GeneratedTexture, String> {
+pub fn save_png_as_ytd(
+    png_data_url: &str,
+    original_ytd: &str,
+    format: &str,
+    cache_dir: Option<&Path>,
+) -> Result<GeneratedTexture, String> {
     let b64 = png_data_url
         .split_once("base64,")
         .map(|(_, b)| b)
@@ -146,9 +164,9 @@ pub fn save_png_as_ytd(png_data_url: &str, original_ytd: &str, cache_dir: Option
     };
     let (png_s, out_s) = (png_path.to_string_lossy().to_string(), out.to_string_lossy().to_string());
     let result = if original_ytd.to_ascii_lowercase().ends_with(".ytd") && Path::new(original_ytd).is_file() {
-        op(&["replace-ytd-texture", original_ytd, &png_s, &out_s, "0"])
+        op(&["replace-ytd-texture", original_ytd, &png_s, &out_s, "0", format])
     } else {
-        op(&["image-to-ytd", &png_s, &out_s, "diffuse", "auto", &MAX_RECOMMENDED_DIM.to_string()])
+        op(&["image-to-ytd", &png_s, &out_s, "diffuse", format, &MAX_RECOMMENDED_DIM.to_string()])
     };
     let _ = fs::remove_file(&png_path);
     generated(result?)

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { X, Settings as SettingsIcon, Trash2, Check, FolderOpen } from 'lucide-react';
-import { AppSettings, ExportFormat } from '../types/cloth';
+import { AppSettings, ExportFormat, GTA_TEXTURE_FORMATS } from '../types/cloth';
 import { tauriInvoke } from '../lib/tauri';
 
 interface SettingsModalProps {
@@ -123,6 +123,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <option value="raw_organized">Folders</option>
               </select>
             </div>
+          </div>
+
+          <div>
+            <label className="text-[11px] text-[#a1a1aa] block mb-1">Default Texture Pixel Format</label>
+            <select
+              value={draft.default_texture_format || 'bc7'}
+              onChange={(e) => setDraft({ ...draft, default_texture_format: e.target.value })}
+              className={`${inputCls} w-full`}
+            >
+              {GTA_TEXTURE_FORMATS.map((f) => (
+                <option key={f.id} value={f.id}>{f.label}</option>
+              ))}
+            </select>
           </div>
 
           <label className="flex items-start gap-2 text-[11px] text-[#d4d4d8] cursor-pointer pt-1">

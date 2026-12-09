@@ -38,6 +38,7 @@ import {
 const DEFAULT_APP_SETTINGS: AppSettings = {
   gta_path: null,
   default_max_dim: 2048,
+  default_texture_format: 'bc7',
   default_export_format: 'five_m_resource',
   git_track_cache_binaries: false,
   recent_projects: [],
@@ -683,6 +684,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     commit: applyRefresh,
     log: addLog,
     maxDim: appSettings.default_max_dim,
+    textureFormat: appSettings.default_texture_format || 'bc7',
     projectDir,
   };
 
@@ -1052,6 +1054,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
             item={item}
             textureIndex={studio.textureIndex}
             projectDir={projectDir}
+            textureFormat={appSettings.default_texture_format || 'bc7'}
             onClose={() => setStudio(null)}
             onSave={(tex) => handleStudioSave(item.id, studio.textureIndex, tex)}
           />

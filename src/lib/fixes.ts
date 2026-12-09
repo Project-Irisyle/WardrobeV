@@ -12,6 +12,8 @@ export interface FixContext {
   log: (message: string, level?: 'info' | 'warn' | 'error' | 'success') => void;
   /** Maximum texture dimension used by Optimise / Fix All (defaults to 2048). */
   maxDim?: number;
+  /** Default GTA V pixel format for Optimise / uploads (defaults to "bc7"). */
+  textureFormat?: string;
   /** Active project root directory (writes optimised copies into `<projectDir>/Cache/drawables`). */
   projectDir?: string | null;
 }
@@ -56,10 +58,22 @@ export async function optimiseTexture(ctx: FixContext, itemId: string, path: str
   const gen = await tauriInvoke<GeneratedTexture>('optimise_texture', {
     path,
     maxDim: ctx.maxDim ?? OPTIMISE_MAX_DIM,
+    format: ctx.textureFormat ?? 'bc7',
     projectDir: ctx.projectDir ?? null,
   });
   const t = gen.textures[0];
   ctx.log(`Optimised ${path.split(/[\\/]/).pop()}${t ? `: ${t.width}x${t.height} ${t.format}, ${t.mip_levels} mips` : ''}`, 'success');
+  return (items: ClothItem[]) => update(items, itemId, (i) => withReplacedTexture(i, path, gen));
+}
+
+export async function convertTextureFormat(ctx: FixContext, itemId: string, path: string, format: string) {
+  const gen = await tauriInvoke<GeneratedTexture>('convert_texture_format', {
+    path,
+    format,
+    projectDir: ctx.projectDir ?? null,
+  });
+  const t = gen.textures[0];
+  ctx.log(`Converted ${path.split(/[\\/]/).pop()} to ${t ? t.format : format.toUpperCase()}`, 'success');
   return (items: ClothItem[]) => update(items, itemId, (i) => withReplacedTexture(i, path, gen));
 }
 

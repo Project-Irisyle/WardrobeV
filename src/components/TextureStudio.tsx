@@ -34,6 +34,7 @@ interface TextureStudioProps {
   item: ClothItem;
   textureIndex: number;
   projectDir?: string | null;
+  textureFormat?: string;
   onClose: () => void;
   onSave: (texture: ClothTexture) => void;
 }
@@ -106,7 +107,14 @@ function drawLayer(ctx: CanvasRenderingContext2D, layer: StudioLayer, images: Ma
   ctx.restore();
 }
 
-export const TextureStudio: React.FC<TextureStudioProps> = ({ item, textureIndex, projectDir = null, onClose, onSave }) => {
+export const TextureStudio: React.FC<TextureStudioProps> = ({
+  item,
+  textureIndex,
+  projectDir = null,
+  textureFormat = 'bc7',
+  onClose,
+  onSave,
+}) => {
   const texture = item.textures[textureIndex];
   const basePath = texture.studio_doc?.base_path ?? texture.source_path ?? texture.file.path;
 
@@ -369,6 +377,7 @@ export const TextureStudio: React.FC<TextureStudioProps> = ({ item, textureIndex
       const gen = await tauriInvoke<GeneratedTexture>('save_studio_texture', {
         pngDataUrl: png,
         originalPath: basePath,
+        format: textureFormat,
         projectDir,
       });
       const doc: StudioDoc = { base_path: basePath, layers };

@@ -511,7 +511,7 @@ public static class PackBuilder
                 try
                 {
                     TextureTools.YtdToPng(t.ImagePath, tmpPng);
-                    TextureTools.ImageToYtd(tmpPng, ytdPath, t.TxdName, "bc3", 1024);
+                    TextureTools.ImageToYtd(tmpPng, ytdPath, t.TxdName, "bc7", 1024);
                 }
                 finally
                 {
@@ -520,7 +520,7 @@ public static class PackBuilder
             }
             else
             {
-                TextureTools.ImageToYtd(t.ImagePath, ytdPath, t.TxdName, "bc3", 1024);
+                TextureTools.ImageToYtd(t.ImagePath, ytdPath, t.TxdName, "bc7", 1024);
             }
             resp.FilesWritten++;
 

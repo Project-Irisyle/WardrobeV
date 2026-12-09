@@ -133,19 +133,21 @@ public class Program
                 Console.WriteLine(JsonSerializer.Serialize(results));
                 return 0;
             }
-            else if (cmd == "optimize-ytd" || cmd == "image-to-ytd" || cmd == "ytd-to-png" || cmd == "image-to-png" || cmd == "replace-ytd-texture")
+            else if (cmd == "optimize-ytd" || cmd == "convert-ytd" || cmd == "image-to-ytd" || cmd == "ytd-to-png" || cmd == "image-to-png" || cmd == "replace-ytd-texture")
             {
                 TextureOpResponse resp;
                 try
                 {
                     resp = cmd switch
                     {
-                        // optimize-ytd <in.ytd> <out.ytd> <maxDim>
-                        "optimize-ytd" => TextureTools.OptimizeYtd(args[1], args[2], int.Parse(args[3])),
-                        // image-to-ytd <image> <out.ytd> <textureName> <bc1|bc3|bc7|auto> <maxDim>
+                        // optimize-ytd <in.ytd> <out.ytd> <maxDim> [format=bc7]
+                        "optimize-ytd" => TextureTools.OptimizeYtd(args[1], args[2], int.Parse(args[3]), args.Length > 4 ? args[4] : "bc7"),
+                        // convert-ytd <in.ytd> <out.ytd> <format>
+                        "convert-ytd" => TextureTools.ConvertYtd(args[1], args[2], args[3]),
+                        // image-to-ytd <image> <out.ytd> <textureName> <format> <maxDim>
                         "image-to-ytd" => TextureTools.ImageToYtd(args[1], args[2], args[3], args[4], int.Parse(args[5])),
-                        // replace-ytd-texture <orig.ytd> <image> <out.ytd> <maxDim>
-                        "replace-ytd-texture" => TextureTools.ReplaceTextureInYtd(args[1], args[2], args[3], int.Parse(args[4])),
+                        // replace-ytd-texture <orig.ytd> <image> <out.ytd> <maxDim> [format=bc7]
+                        "replace-ytd-texture" => TextureTools.ReplaceTextureInYtd(args[1], args[2], args[3], int.Parse(args[4]), args.Length > 5 ? args[5] : "bc7"),
                         // image-to-png <image> <out.png>
                         "image-to-png" => TextureTools.ImageToPng(args[1], args[2]),
                         // ytd-to-png <in.ytd> <out.png>

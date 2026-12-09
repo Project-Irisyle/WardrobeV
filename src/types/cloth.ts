@@ -278,9 +278,21 @@ export interface RecentProject {
   last_opened: number;
 }
 
+export const GTA_TEXTURE_FORMATS: { id: string; label: string }[] = [
+  { id: 'bc7', label: 'BC7 (Best quality, recommended)' },
+  { id: 'bc3', label: 'DXT5 / BC3 (Alpha)' },
+  { id: 'bc1', label: 'DXT1 / BC1 (Opaque, smallest)' },
+  { id: 'bc2', label: 'DXT3 / BC2 (Sharp alpha)' },
+  { id: 'bc4', label: 'ATI1 / BC4 (Single channel)' },
+  { id: 'bc5', label: 'ATI2 / BC5 (Normal maps)' },
+  { id: 'rgba', label: 'A8B8G8R8 (Uncompressed RGBA)' },
+  { id: 'bgra', label: 'A8R8G8B8 (Uncompressed BGRA)' },
+];
+
 export interface AppSettings {
   gta_path: string | null;
   default_max_dim: number;
+  default_texture_format: string;
   default_export_format: ExportFormat;
   git_track_cache_binaries: boolean;
   recent_projects: RecentProject[];

@@ -301,12 +301,33 @@ async fn annotate_items(items: Vec<ClothItem>) -> Result<Vec<ClothItem>, String>
     .map_err(|e| format!("Task failed: {}", e))?
 }
 
-/// Fix action: downscale to `max_dim` and regenerate mipmaps into a new file.
+/// Fix action: downscale to `max_dim`, convert to `format` (defaults to BC7), and regenerate mipmaps into a new file.
 #[tauri::command]
-async fn optimise_texture(path: String, max_dim: Option<u32>, project_dir: Option<String>) -> Result<GeneratedTexture, String> {
+async fn optimise_texture(
+    path: String,
+    max_dim: Option<u32>,
+    format: Option<String>,
+    project_dir: Option<String>,
+) -> Result<GeneratedTexture, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let cache = project_dir.map(|d| PathBuf::from(d).join("Cache").join("drawables"));
-        textures::optimise(&path, max_dim.unwrap_or(textures::MAX_RECOMMENDED_DIM), cache.as_deref())
+        let fmt = format.unwrap_or_else(|| "bc7".to_string());
+        textures::optimise(&path, max_dim.unwrap_or(textures::MAX_RECOMMENDED_DIM), &fmt, cache.as_deref())
+    })
+    .await
+    .map_err(|e| format!("Task failed: {}", e))?
+}
+
+/// Convert all textures in a `.ytd` to a target GTA V pixel format (bc7, bc3, bc2, bc1, bc4, bc5, rgba, bgra).
+#[tauri::command]
+async fn convert_texture_format(
+    path: String,
+    format: String,
+    project_dir: Option<String>,
+) -> Result<GeneratedTexture, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let cache = project_dir.map(|d| PathBuf::from(d).join("Cache").join("drawables"));
+        textures::convert_format(&path, &format, cache.as_deref())
     })
     .await
     .map_err(|e| format!("Task failed: {}", e))?
@@ -324,11 +345,13 @@ async fn image_data_url(path: String) -> Result<String, String> {
 async fn save_studio_texture(
     png_data_url: String,
     original_path: String,
+    format: Option<String>,
     project_dir: Option<String>,
 ) -> Result<GeneratedTexture, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let cache = project_dir.map(|d| PathBuf::from(d).join("Cache").join("drawables"));
-        textures::save_png_as_ytd(&png_data_url, &original_path, cache.as_deref())
+        let fmt = format.unwrap_or_else(|| "bc7".to_string());
+        textures::save_png_as_ytd(&png_data_url, &original_path, &fmt, cache.as_deref())
     })
     .await
     .map_err(|e| format!("Task failed: {}", e))?
@@ -743,6 +766,7 @@ pub fn run() {
             attach_textures,
             annotate_items,
             optimise_texture,
+            convert_texture_format,
             image_data_url,
             save_studio_texture,
             save_project,

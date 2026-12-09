@@ -30,7 +30,7 @@ import {
 } from 'lucide-react';
 import { SlotIndexInput } from './SlotIndexInput';
 import { tauriInvoke } from '../lib/tauri';
-import { FixContext, addTexturesTo, fixesFor, optimiseTexture } from '../lib/fixes';
+import { FixContext, addTexturesTo, convertTextureFormat, fixesFor, optimiseTexture } from '../lib/fixes';
 import { ContextMenuEntry } from './ContextMenu';
 
 interface InspectorPanelProps {
@@ -380,7 +380,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     onClick: () => onOpenStudio(item.id, i),
                   },
                   {
-                    label: 'Optimise Texture',
+                    label: `Optimise (${(fixContext.textureFormat ?? 'bc7').toUpperCase()}, max ${fixContext.maxDim ?? 2048} px)`,
                     icon: <Wand2 className="w-3.5 h-3.5" />,
                     disabled: busy !== null,
                     onClick: () =>
@@ -389,6 +389,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         await fixContext.commit(apply(fixContext.items));
                       }),
                   },
+                  'separator',
+                  ...(['bc7', 'bc3', 'bc1', 'bc2', 'bc5', 'rgba'] as const).map((fmt) => ({
+                    label: `Convert to ${fmt === 'bc3' ? 'DXT5 (BC3)' : fmt === 'bc1' ? 'DXT1 (BC1)' : fmt === 'bc2' ? 'DXT3 (BC2)' : fmt === 'bc5' ? 'ATI2 (BC5)' : fmt.toUpperCase()}`,
+                    disabled: busy !== null,
+                    onClick: () =>
+                      run(`conv-${i}-${fmt}`, async () => {
+                        const apply = await convertTextureFormat(fixContext, item.id, tex.file.path, fmt);
+                        await fixContext.commit(apply(fixContext.items));
+                      }),
+                  })),
                   'separator',
                   {
                     label: tex.source_path ? 'Open Cached / Edited File Location' : 'Open File Location',
