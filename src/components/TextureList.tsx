@@ -263,7 +263,7 @@ export const TextureList: React.FC<TextureListProps> = ({
     >
       {textures.length === 0 && (
         <div className="m-2 text-[11px] text-amber-400/80 italic p-2 bg-[#252015] border border-amber-900/40 rounded">
-          No textures yet. Add a .ytd for every colour variant.
+          No textures yet. Add a .ytd for every colour variant, or drop .ytd files here.
         </div>
       )}
       {textures.map((tex, i) => {

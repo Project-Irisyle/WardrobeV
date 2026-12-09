@@ -709,7 +709,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       className="min-h-[220px] flex-1"
       right={
         <span className="text-[10px] text-[#71717a]">
-          {selection.length > 1 ? `${selection.length} selected · ` : ''}Drag to reorder · drop a .ytd on a row to replace it
+          {selection.length > 1 ? `${selection.length} selected · ` : ''}Drag to reorder (sets the letters)
         </span>
       }
     >
