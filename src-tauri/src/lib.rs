@@ -275,7 +275,6 @@ async fn attach_textures(items: Vec<ClothItem>, item_id: String, paths: Vec<Stri
                 texture_letter: String::new(),
                 texture_type: String::new(),
                 source_path: None,
-                studio_doc: None,
             });
         }
         item.rebuild_names();
@@ -333,28 +332,12 @@ async fn convert_texture_format(
     .map_err(|e| format!("Task failed: {}", e))?
 }
 
-/// Image or .ytd as a PNG data URL (Texture Studio base / layers, tattoo previews).
+/// Image or .ytd as a PNG data URL (texture thumbnails, tattoo previews).
 #[tauri::command]
 async fn image_data_url(path: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || textures::to_data_url(&path))
         .await
         .map_err(|e| format!("Task failed: {}", e))?
-}
-
-#[tauri::command]
-async fn save_studio_texture(
-    png_data_url: String,
-    original_path: String,
-    format: Option<String>,
-    project_dir: Option<String>,
-) -> Result<GeneratedTexture, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let cache = project_dir.map(|d| PathBuf::from(d).join("Cache").join("drawables"));
-        let fmt = format.unwrap_or_else(|| "bc7".to_string());
-        textures::save_png_as_ytd(&png_data_url, &original_path, &fmt, cache.as_deref())
-    })
-    .await
-    .map_err(|e| format!("Task failed: {}", e))?
 }
 
 fn relativize(base: &Path, raw: &str) -> String {
@@ -901,7 +884,6 @@ pub fn run() {
             optimise_texture,
             convert_texture_format,
             image_data_url,
-            save_studio_texture,
             save_project,
             load_project,
             recover_project,

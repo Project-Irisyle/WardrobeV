@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Brush, ChevronDown, ChevronRight, Copy, FolderOpen, Glasses, Hash, Search, Shirt, Trash2, UserPlus, Users } from 'lucide-react';
+import { ChevronDown, ChevronRight, Copy, FolderOpen, Glasses, Hash, Search, Shirt, Trash2, UserPlus, Users } from 'lucide-react';
 import { ClothItem, PedGender, SLOT_INFO } from '../types/cloth';
 import { ContextMenuEntry } from './ContextMenu';
 
@@ -22,7 +22,6 @@ interface DrawableListProps {
   projectDir?: string | null;
   onRevealPath?: (path: string) => void;
   onChangeGender?: (item: ClothItem, gender: PedGender) => void;
-  onOpenStudio?: (itemId: string, textureIndex: number) => void;
   onContextMenu?: (x: number, y: number, items: ContextMenuEntry[]) => void;
   searchQuery: string;
   onSearchChange: (q: string) => void;
@@ -60,7 +59,6 @@ export const DrawableList: React.FC<DrawableListProps> = ({
   projectDir,
   onRevealPath,
   onChangeGender,
-  onOpenStudio,
   onContextMenu,
   searchQuery,
   onSearchChange,
@@ -253,12 +251,6 @@ export const DrawableList: React.FC<DrawableListProps> = ({
                                       label: item.gender === 'male' ? 'Switch Ped to Female' : 'Switch Ped to Male',
                                       icon: <Users className="w-3.5 h-3.5" />,
                                       onClick: () => onChangeGender?.(item, item.gender === 'male' ? 'female' : 'male'),
-                                    },
-                                    {
-                                      label: 'Edit Primary Texture in Studio',
-                                      icon: <Brush className="w-3.5 h-3.5" />,
-                                      disabled: item.textures.length === 0,
-                                      onClick: () => onOpenStudio?.(item.id, 0),
                                     },
                                     'separator',
                                     {

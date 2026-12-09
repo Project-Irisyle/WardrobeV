@@ -107,7 +107,7 @@ export async function addTexturesTo(ctx: FixContext, itemId: string) {
   ctx.log(`Added ${added.length} texture(s)`, 'success');
 }
 
-/** Use the original file again for a texture that points at an optimised / Studio copy. */
+/** Use the original file again for a texture that points at an optimised or converted copy. */
 export async function revertTexture(ctx: FixContext, itemId: string, generatedPath: string) {
   const item = ctx.getItems().find((i) => i.id === itemId);
   const tex = item?.textures.find((t) => t.file.path === generatedPath);
@@ -123,7 +123,6 @@ export async function revertTexture(ctx: FixContext, itemId: string, generatedPa
   const revert = (i: ClothItem): ClothItem => ({
     ...i,
     textures: i.textures.map((t) =>
-      // studio_doc is kept so reopening Texture Studio still has the layers.
       t.file.path === generatedPath ? { ...t, file: { ...t.file, ...fileMeta }, source_path: null } : t
     ),
     // Findings about the generated copy no longer apply.

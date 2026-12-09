@@ -1,5 +1,5 @@
-//! Texture operations backed by rage_bridge: optimise (downscale + mipmaps), inspect,
-//! decode to PNG for Texture Studio, and encode edited PNGs back into .ytd files.
+//! Texture operations backed by rage_bridge: optimise (downscale + mipmaps), convert,
+//! inspect, and decode to PNG for previews.
 //! Generated files go to the project's Cache/drawables folder (or %LOCALAPPDATA%/WardrobeV/generated
 //! when no project folder is known); originals are never touched.
 
@@ -139,38 +139,6 @@ pub fn to_data_url(path: &str) -> Result<String, String> {
     };
     let bytes = fs::read(path).map_err(|e| format!("{}: {}", path, e))?;
     Ok(format!("data:{};base64,{}", mime, base64::engine::general_purpose::STANDARD.encode(bytes)))
-}
-
-/// Encode a Texture Studio result (PNG data URL) into a new .ytd that replaces `original_ytd`,
-/// keeping the original texture's internal name, compression family, maximum size, and any
-/// secondary textures (normal/specular/palette) that share the dictionary.
-pub fn save_png_as_ytd(
-    png_data_url: &str,
-    original_ytd: &str,
-    format: &str,
-    cache_dir: Option<&Path>,
-) -> Result<GeneratedTexture, String> {
-    let b64 = png_data_url
-        .split_once("base64,")
-        .map(|(_, b)| b)
-        .ok_or("Expected a base64 PNG data URL")?;
-    let png = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| e.to_string())?;
-    let png_path = unique_name("studio", "png");
-    fs::write(&png_path, png).map_err(|e| e.to_string())?;
-
-    let stem = Path::new(original_ytd).file_stem().and_then(|s| s.to_str()).unwrap_or("texture");
-    let out = match cache_dir {
-        Some(dir) => unique_name_in(dir, stem, "studio", "ytd"),
-        None => unique_name(&format!("{}_studio", stem), "ytd"),
-    };
-    let (png_s, out_s) = (png_path.to_string_lossy().to_string(), out.to_string_lossy().to_string());
-    let result = if original_ytd.to_ascii_lowercase().ends_with(".ytd") && Path::new(original_ytd).is_file() {
-        op(&["replace-ytd-texture", original_ytd, &png_s, &out_s, "0", format])
-    } else {
-        op(&["image-to-ytd", &png_s, &out_s, "diffuse", format, &MAX_RECOMMENDED_DIM.to_string()])
-    };
-    let _ = fs::remove_file(&png_path);
-    generated(result?)
 }
 
 pub fn inspect(path: &str) -> Result<Vec<TextureInfo>, String> {

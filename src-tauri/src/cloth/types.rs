@@ -254,12 +254,9 @@ pub struct ClothTexture {
     pub file: ClothFile,
     pub texture_letter: String, // "a", "b", ...
     pub texture_type: String,   // "uni" (normal) or "whi" (skin); empty for props
-    /// The original file when `file.path` points at an optimised / Texture Studio copy.
+    /// The original file when `file.path` points at an optimised or converted copy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_path: Option<String>,
-    /// Texture Studio layer document (owned by the frontend; stored with the project).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub studio_doc: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -565,7 +562,6 @@ pub fn test_item(path: &str, gender: PedGender, slot: ComponentSlot, index: u32,
                 texture_letter: l.to_string(),
                 texture_type: "uni".to_string(),
                 source_path: None,
-                studio_doc: None,
             })
             .collect(),
         first_person_path: None,

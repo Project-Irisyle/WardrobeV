@@ -29,13 +29,7 @@
 ### Health Checks & One-Click Fixes
 - Automatically detects slot collisions, missing or excess textures (>26), guessed gender, unrecognised filenames, missing files, oversized files (>16 MB FiveM streaming warning), missing mipmaps, and textures over 2048 px.
 - Every finding includes contextual **Fix** buttons, plus **Fix All** to automatically renumber collisions, trim excess textures, downscale oversized textures, and regenerate mipmaps.
-- **Non-destructive**: Optimized and edited textures are saved as new copies—your original files are never overwritten, and you can revert at any time.
-
-### Texture Studio
-- Built-in layered editor for customizing clothing textures with **images**, **text** (with outline and font styling), and **patches** (rectangles and ellipses).
-- Supports move, scale, rotate, opacity, blend modes (`Normal`, `Multiply`, `Screen`, `Overlay`), and full undo/redo.
-- **Live 3D Preview** shows your edits directly on the ped in real time.
-- Preserves secondary maps (normal, specular, palette) inside multi-texture `.ytd` files and keeps your editable layers saved inside the project.
+- **Non-destructive**: Optimized and converted textures are saved as new copies—your original files are never overwritten, and you can revert at any time.
 
 ### Tattoos & Badges
 - Import PNG, JPG, BMP, TGA, or `.ytd` designs.
@@ -64,7 +58,7 @@
 2. *(Optional, for 3D Preview)* Open **Tools → GTA V Setup & Base Ped Extraction**, locate your GTA V (Legacy) folder, and extract the base freemode ped meshes.
 3. Click **Import Folder**, **File → Import FiveM Resource...**, or **+ Male** / **+ Female** to load your clothing assets.
 4. Review any items flagged under **Findings**, or click **Fix All** to automatically resolve collisions and texture issues.
-5. Customize textures in **Texture Studio** or switch to the **Tattoos** tab to add overlays.
+5. Switch to the **Tattoos** tab to add overlays.
 6. Click **Export** (or **Build project**), choose your target platform (**FiveM**, **alt:V**, **Singleplayer**, or **Folders**), and pick an output directory.
 
 ### Keyboard Shortcuts

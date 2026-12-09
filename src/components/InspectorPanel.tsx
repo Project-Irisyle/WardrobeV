@@ -21,7 +21,6 @@ import {
   ChevronDown,
   Trash2,
   Plus,
-  Brush,
   Wand2,
   FolderOpen,
   Eye,
@@ -39,7 +38,6 @@ interface InspectorPanelProps {
   fixContext: FixContext;
   onChange: (item: ClothItem) => void;
   onUpdateSlotIndex: (id: string, newIndex: number) => void;
-  onOpenStudio: (itemId: string, textureIndex: number) => void;
   onRevealPath?: (path: string) => void;
   onContextMenu?: (x: number, y: number, items: ContextMenuEntry[]) => void;
 }
@@ -133,7 +131,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   fixContext,
   onChange,
   onUpdateSlotIndex,
-  onOpenStudio,
   onRevealPath,
   onContextMenu,
 }) => {
@@ -380,11 +377,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     onClick: () => onSelectTexture(i),
                   },
                   {
-                    label: 'Edit in Texture Studio',
-                    icon: <Brush className="w-3.5 h-3.5" />,
-                    onClick: () => onOpenStudio(item.id, i),
-                  },
-                  {
                     label: `Optimise (${(fixContext.textureFormat ?? 'bc7').toUpperCase()}, max ${fixContext.maxDim ?? 2048} px)`,
                     icon: <Wand2 className="w-3.5 h-3.5" />,
                     disabled: busy !== null,
@@ -455,7 +447,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </div>
               {tex.source_path && (
                 <div className="text-[10px] text-emerald-400/80">
-                  {tex.studio_doc ? 'Edited in Texture Studio' : 'Optimised copy'}
+                  Optimised copy
                 </div>
               )}
               <div className="flex items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
@@ -464,9 +456,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </button>
                 <button className={smallBtn} disabled={i === item.textures.length - 1} onClick={() => moveTexture(i, i + 1)} title="Move down">
                   <ChevronDown className="w-3 h-3" />
-                </button>
-                <button className={smallBtn} onClick={() => onOpenStudio(item.id, i)} title="Edit in Texture Studio">
-                  <Brush className="w-3 h-3" />
                 </button>
                 <button
                   className={smallBtn}

@@ -1,7 +1,6 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { MenuBar, Workspace } from './components/MenuBar';
-import { TextureStudio } from './components/TextureStudio';
 import { TattooWorkspace } from './components/TattooWorkspace';
 import { FixContext, ItemsUpdate, fixAll } from './lib/fixes';
 import { DrawableList, FilterMode, SelectMode } from './components/DrawableList';
@@ -25,7 +24,6 @@ import { isTauri, tauriInvoke } from './lib/tauri';
 import {
   AppSettings,
   ClothItem,
-  ClothTexture,
   ExportFormat,
   ExportRequest,
   ExportResult,
@@ -114,7 +112,6 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
   }, [projectPath]);
   const [isDirty, setIsDirty] = useState(false);
   const [workspace, setWorkspace] = useState<Workspace>('clothing');
-  const [studio, setStudio] = useState<{ itemId: string; textureIndex: number } | null>(null);
   // Track the last clean state snapshot so React 19 StrictMode double-effects never falsely mark dirty.
   const cleanSnapshotRef = useRef({ items, tattoos, settings });
   const [selectedGender, setSelectedGender] = useState<PedGender>('male');
@@ -573,7 +570,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     try {
       const res = await tauriInvoke<string>('extract_base_game_assets', { customPath });
       addLog(res, 'success');
-      // Every open 3D viewport (docked, pop-out, Texture Studio) reloads the base ped.
+      // Every open 3D viewport (docked and pop-out) reloads the base ped.
       const channel = new BroadcastChannel(SYNC_CHANNEL);
       channel.postMessage({ type: 'BASE_PED_EXTRACTED' });
       channel.close();
@@ -601,7 +598,6 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     setIsDirty(false);
     setSelectedId(nextItems[0]?.id ?? null);
     setSelectedIds(new Set());
-    setStudio(null);
   };
 
   const refreshAppSettings = () => {
@@ -870,16 +866,6 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
   const handleItemChange = (updated: ClothItem) =>
     commitItems((latest) => latest.map((i) => (i.id === updated.id ? updated : i)));
 
-  const handleStudioSave = (itemId: string, textureIndex: number, texture: ClothTexture) => {
-    commitItems((latest) =>
-      latest.map((i) =>
-        i.id === itemId ? { ...i, textures: i.textures.map((t, j) => (j === textureIndex ? texture : t)) } : i
-      )
-    );
-    setStudio(null);
-    addLog(`Saved Texture Studio edits to ${texture.file.filename}.`, 'success');
-  };
-
   const handleAutoReindex = async () => {
     if (items.length === 0) {
       addLog('No items to re-index. Load a clothing folder first.', 'warn');
@@ -1135,7 +1121,6 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
                 findings: item.findings.filter((f) => f.code !== 'gender_guessed'),
               })
             }
-            onOpenStudio={(itemId, textureIndex) => setStudio({ itemId, textureIndex })}
             onContextMenu={openContextMenu}
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
@@ -1153,7 +1138,6 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
             fixContext={fixContext}
             onChange={handleItemChange}
             onUpdateSlotIndex={handleUpdateSlotIndex}
-            onOpenStudio={(itemId, textureIndex) => setStudio({ itemId, textureIndex })}
             onRevealPath={handleRevealPath}
             onContextMenu={openContextMenu}
           />
@@ -1229,21 +1213,6 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
         settings={settings}
         tattooCount={tattoos.length}
       />
-
-      {studio && (() => {
-        const item = items.find((i) => i.id === studio.itemId);
-        if (!item || !item.textures[studio.textureIndex]) return null;
-        return (
-          <TextureStudio
-            item={item}
-            textureIndex={studio.textureIndex}
-            projectDir={projectDir}
-            textureFormat={appSettings.default_texture_format || 'bc7'}
-            onClose={() => setStudio(null)}
-            onSave={(tex) => handleStudioSave(item.id, studio.textureIndex, tex)}
-          />
-        );
-      })()}
 
       <JoaatModal isOpen={isJoaatModalOpen} onClose={() => setIsJoaatModalOpen(false)} />
 

@@ -41,7 +41,7 @@ interface PedViewportProps {
   isNativeWindow?: boolean;
   onTogglePopOut: () => void;
   onClose?: () => void;
-  /** PNG data URL painted onto the clothing mesh instead of its own texture (Texture Studio). */
+  /** PNG data URL painted onto the clothing mesh instead of its own texture (live preview). */
   clothingTextureOverride?: string | null;
   /** Hide the title bar's dock / gender controls (when embedded in another tool). */
   compact?: boolean;
@@ -195,7 +195,7 @@ export const PedViewport: React.FC<PedViewportProps> = ({
   // Store textures for toggle (diffuse + normal maps)
   const baseTexturesRef = useRef<Map<string, THREE.Texture>>(new Map());
   const baseNormalsRef = useRef<Map<string, THREE.Texture>>(new Map());
-  // Texture Studio live-preview texture (painted over the clothing mesh when set).
+  // Live-preview texture (painted over the clothing mesh when set).
   const overrideTexRef = useRef<THREE.Texture | null>(null);
   // Group holding active clothing meshes
   const clothingGroupRef = useRef<THREE.Group>(new THREE.Group());
@@ -951,7 +951,7 @@ export const PedViewport: React.FC<PedViewportProps> = ({
       const mesh = child as THREE.Mesh;
       const mat = mesh.material as THREE.MeshStandardMaterial;
       if (mat) {
-        // Texture Studio's live preview wins over the file's own texture.
+        // The live preview wins over the file's own texture.
         const clothTex = overrideTexRef.current ?? clothingTexturesRef.current.get(idx) ?? null;
         if (showTextures && clothTex) {
           mat.map = clothTex;
@@ -981,7 +981,7 @@ export const PedViewport: React.FC<PedViewportProps> = ({
     });
   }, [showTextures, selectedGender]);
 
-  // Texture Studio live preview: swap the clothing texture without reloading the mesh.
+  // Live preview: swap the clothing texture without reloading the mesh.
   useEffect(() => {
     const applyMap = (tex: THREE.Texture | null) => {
       clothingGroupRef.current.children.forEach((child, idx) => {

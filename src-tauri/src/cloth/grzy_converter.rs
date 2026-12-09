@@ -255,7 +255,6 @@ pub fn convert_grzy_project(grzy_json_path: &Path, new_root_dir: &Path) -> Resul
                     texture_letter: ((b'a' + (idx as u8).min(25)) as char).to_string(),
                     texture_type: if d.is_prop { String::new() } else if d.has_skin { "whi".to_string() } else { "uni".to_string() },
                     source_path: None,
-                    studio_doc: None,
                 });
             }
 

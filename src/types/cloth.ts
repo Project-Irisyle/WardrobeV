@@ -131,10 +131,8 @@ export interface ClothTexture {
   file: ClothFile;
   texture_letter: string;
   texture_type: string;
-  /** Original file when `file.path` is an optimised / Texture Studio copy. */
+  /** Original file when `file.path` is an optimised or converted copy. */
   source_path?: string | null;
-  /** Texture Studio layers (see components/TextureStudio). */
-  studio_doc?: StudioDoc | null;
 }
 
 export type HealthStatus = 'ready' | 'conflict' | 'warning' | 'missing_textures';
@@ -331,55 +329,3 @@ export interface Project {
   settings: Partial<ProjectSettings>;
 }
 
-// ---- Texture Studio document (stored per texture in the project)
-
-export type BlendMode = 'source-over' | 'multiply' | 'screen' | 'overlay';
-
-interface LayerBase {
-  id: string;
-  name: string;
-  visible: boolean;
-  opacity: number; // 0-1
-  blend: BlendMode;
-  x: number; // centre, texture pixels
-  y: number;
-  rotation: number; // degrees
-  scale: number;
-}
-
-export interface ImageLayer extends LayerBase {
-  type: 'image';
-  src: string; // data URL (kept in the project so it survives moving the source image)
-  width: number;
-  height: number;
-}
-
-export interface TextLayer extends LayerBase {
-  type: 'text';
-  text: string;
-  font: string;
-  size: number;
-  color: string;
-  bold: boolean;
-  outlineColor: string;
-  outlineWidth: number;
-}
-
-export interface ShapeLayer extends LayerBase {
-  type: 'shape';
-  shape: 'rect' | 'ellipse';
-  width: number;
-  height: number;
-  fill: string;
-  stroke: string;
-  strokeWidth: number;
-  radius: number;
-}
-
-export type StudioLayer = ImageLayer | TextLayer | ShapeLayer;
-
-export interface StudioDoc {
-  /** The texture the layers are painted over (original file, never the generated one). */
-  base_path: string;
-  layers: StudioLayer[];
-}
