@@ -78,6 +78,8 @@
 
 ---
 
-## Contributing & Developers
+## Contributing & License
 
-Want to build WardrobeV from source, explore the architecture, or submit a pull request? See [CONTRIBUTING.md](CONTRIBUTING.md).
+Want to build WardrobeV from source, explore the architecture, or help improve it? See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+WardrobeV is open-source under the **GNU General Public License v3.0** ([LICENSE](LICENSE)). While the license permits forking, **we strongly prefer that you submit Pull Requests back to WardrobeV rather than releasing a standalone fork as its own separate tool**—keeping improvements in one place benefits the entire community.

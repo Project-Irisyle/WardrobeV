@@ -2,6 +2,8 @@
 
 Thanks for your interest in contributing to WardrobeV! This guide covers the technical architecture, local development setup, testing, and commit conventions.
 
+> **Pull Requests over Standalone Forks**: WardrobeV is licensed under **GPL-3.0**. While the license gives you the legal right to fork, we strongly prefer that you open a Pull Request here rather than rebranding and releasing your own separate fork. Contributing upstream keeps fixes, format updates, and new features together for everyone in the community.
+
 ---
 
 ## Architecture Overview
@@ -123,6 +125,6 @@ All commits and Pull Request titles must follow **Conventional Commits** (enforc
 
 ## Licensing & Third-Party Notes
 
+- **WardrobeV** is licensed under the **GNU General Public License v3.0** ([LICENSE](LICENSE)). Any redistributed modifications or derivatives must also remain open-source under GPL-3.0.
 - [CodeWalker](https://github.com/dexyfex/CodeWalker) by dexyfex is used by `rage_bridge` for RAGE binary file formats. It is not redistributed in this repository; review its terms before distributing compiled binaries that bundle it.
 - [grzyClothTool](https://github.com/grzybeek/grzyClothTool) (GPL-3.0) was referenced for GTA V / FiveM / alt:V metadata formats and output layouts.
-- WardrobeV's own source code is intended to be open source—ensure a `LICENSE` file is finalized before public release.
