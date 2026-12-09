@@ -23,6 +23,7 @@
 - **Detailed Inspector**:
   - Custom labels (for your own organization), component/prop slot, ped gender, slot index, and normal (`_u` / `_uni`) vs. skin (`_r` / `_whi`) body type.
   - Add, remove, and reorder textures (order automatically assigns letters `a`–`z`).
+  - Replace a texture from its right-click menu, or by dropping a `.ytd` from Explorer onto its row (drop several to add them, or a `.psd` / `.pdn` to link it for live preview).
   - First-person alternate model support.
   - Game flags (`ePedCompFlags`), cloth/footstep audio, high-heel height, hair shrink, hair-under-prop scale, prop render flags (`PRF_ALPHA`, `PRF_DECAL`, `PRF_CUTOUT`), and raw expression modifiers.
 

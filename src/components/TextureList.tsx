@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ImageOff, Loader2 } from 'lucide-react';
 import { ClothTexture } from '../types/cloth';
 import { getThumbnail } from '../lib/thumbnails';
+import { useFileDrag } from '../lib/fileDrop';
 
 export const formatSize = (bytes: number) => {
   const mb = bytes / (1024 * 1024);
@@ -36,6 +37,19 @@ const Thumb: React.FC<{ tex: ClothTexture }> = ({ tex }) => {
   );
 };
 
+/** What dropping files from Explorer on the list (or on one of its rows) does. */
+export type TextureDrop = { kind: 'replace' | 'live' | 'add'; label: string; paths: string[] };
+
+export function textureDropAction(paths: string[], row: ClothTexture | null): TextureDrop | null {
+  const ytds = paths.filter((p) => /\.ytd$/i.test(p));
+  const layered = paths.filter((p) => /\.(psd|psb|pdn)$/i.test(p));
+  const letter = row?.texture_letter.toUpperCase();
+  if (row && paths.length === 1 && ytds.length === 1) return { kind: 'replace', label: `Replace ${letter}`, paths: ytds };
+  if (row && paths.length === 1 && layered.length === 1) return { kind: 'live', label: `Live preview on ${letter}`, paths: layered };
+  if (ytds.length > 0) return { kind: 'add', label: `Add ${ytds.length} texture${ytds.length > 1 ? 's' : ''}`, paths: ytds };
+  return null;
+}
+
 interface TextureListProps {
   textures: ClothTexture[];
   /** The texture shown on the 3D ped (the last one clicked). */
@@ -54,6 +68,8 @@ interface TextureListProps {
   onRenameEnd: (index: number, label: string | null) => void;
   /** Path of a texture that is being processed (shows a spinner). */
   busyPath?: string | null;
+  /** Files dropped from Explorer; `index` is the row they were dropped on, if any. */
+  onDropFiles?: (drop: TextureDrop, index: number | null) => void;
 }
 
 const RenameInput: React.FC<{ initial: string; placeholder: string; onDone: (v: string | null) => void }> = ({ initial, placeholder, onDone }) => {
@@ -101,6 +117,7 @@ export const TextureList: React.FC<TextureListProps> = ({
   onRenameStart,
   onRenameEnd,
   busyPath,
+  onDropFiles,
 }) => {
   const listRef = useRef<HTMLDivElement>(null);
   const anchorRef = useRef(activeIndex);
@@ -108,6 +125,26 @@ export const TextureList: React.FC<TextureListProps> = ({
   const dragRef = useRef<{ index: number; x: number; y: number; dragging: boolean } | null>(null);
   const lastClickRef = useRef<{ index: number; at: number } | null>(null);
   const [dropAt, setDropAt] = useState<number | null>(null);
+  // Files dragged from Explorer over the list: the row under the cursor and what a drop does.
+  const [fileDrop, setFileDrop] = useState<{ index: number | null; action: TextureDrop } | null>(null);
+
+  useFileDrag((drag) => {
+    if (!onDropFiles) return;
+    if (drag.type === 'leave') return setFileDrop(null);
+    const el = document.elementFromPoint(drag.x, drag.y);
+    const inside = el && listRef.current?.contains(el);
+    const rowEl = inside ? el.closest<HTMLElement>('[data-tex-index]') : null;
+    const index = rowEl ? Number(rowEl.dataset.texIndex) : null;
+    const action = inside ? textureDropAction(drag.paths, index === null ? null : textures[index] ?? null) : null;
+    if (drag.type === 'drop') {
+      setFileDrop(null);
+      if (action) onDropFiles(action, action.kind === 'add' ? null : index);
+      return;
+    }
+    setFileDrop((prev) =>
+      !action ? null : prev && prev.index === index && prev.action.label === action.label ? prev : { index, action }
+    );
+  });
 
   useEffect(() => {
     listRef.current?.querySelector(`[data-tex-index="${activeIndex}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -249,8 +286,15 @@ export const TextureList: React.FC<TextureListProps> = ({
             }}
             className={`relative flex items-center gap-2 px-2 py-1 border-b border-[#232327] cursor-pointer ${
               isSelected ? 'bg-[#1d3557]/70' : 'hover:bg-[#232328]'
-            } ${active && isSelected ? 'shadow-[inset_2px_0_0_#3b82f6]' : ''}`}
+            } ${active && isSelected ? 'shadow-[inset_2px_0_0_#3b82f6]' : ''} ${
+              fileDrop?.index === i && fileDrop.action.kind !== 'add' ? 'outline outline-2 -outline-offset-2 outline-[#3b82f6] bg-[#1d3557]/40' : ''
+            }`}
           >
+            {fileDrop?.index === i && fileDrop.action.kind !== 'add' && (
+              <span className="absolute right-2 top-1/2 -translate-y-1/2 z-10 px-1.5 py-0.5 rounded bg-[#3b82f6] text-white text-[10px] font-semibold pointer-events-none">
+                {fileDrop.action.label}
+              </span>
+            )}
             {dropAt === i && <div className="absolute left-0 right-0 -top-px h-0.5 bg-[#3b82f6] pointer-events-none" />}
             {dropAt === textures.length && i === textures.length - 1 && (
               <div className="absolute left-0 right-0 -bottom-px h-0.5 bg-[#3b82f6] pointer-events-none" />
@@ -303,6 +347,11 @@ export const TextureList: React.FC<TextureListProps> = ({
           </div>
         );
       })}
+      {fileDrop?.action.kind === 'add' && (
+        <div className="sticky bottom-0 m-1 px-2 py-1.5 rounded border border-dashed border-[#3b82f6] bg-[#1d3557]/90 text-center text-[11px] text-white pointer-events-none">
+          {fileDrop.action.label}
+        </div>
+      )}
     </div>
   );
 };

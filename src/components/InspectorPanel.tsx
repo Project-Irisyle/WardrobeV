@@ -30,6 +30,7 @@ import {
   Pencil,
   Unlink,
   Plus,
+  Replace,
   RotateCcw,
   ScanSearch,
   Shirt,
@@ -37,7 +38,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import { SlotIndexInput } from './SlotIndexInput';
-import { TextureList, formatSize } from './TextureList';
+import { TextureDrop, TextureList, formatSize } from './TextureList';
 import { tauriInvoke } from '../lib/tauri';
 import {
   FixContext,
@@ -47,6 +48,7 @@ import {
   fixesFor,
   linkLiveSource,
   optimiseTexture,
+  replaceTexture,
   revertTexture,
   unlinkLiveSource,
 } from '../lib/fixes';
@@ -349,7 +351,26 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const convert = (paths: string[], fmt: string) =>
     forTextures('convert', paths, async (p) => fixContext.commit(await convertTextureFormat(fixContext, item.id, p, fmt)));
   const revert = (paths: string[]) => forTextures('revert', paths, (p) => revertTexture(fixContext, item.id, p));
+  const replace = (path: string, newPath?: string) => forTextures('replace', [path], (p) => replaceTexture(fixContext, item.id, p, newPath));
   const busyPath = busy?.includes(':') ? busy.slice(busy.indexOf(':') + 1) : null;
+
+  /** Files dropped from Explorer on the texture list. */
+  const dropFiles = (drop: TextureDrop, index: number | null) => {
+    if (busy !== null) {
+      fixContext.log('Wait for the current texture action to finish, then drop the files again.', 'warn');
+      return;
+    }
+    const tex = index === null ? null : item.textures[index];
+    if (drop.kind === 'add') {
+      run('add', () => addTexturesTo(fixContext, item.id, drop.paths));
+    } else if (tex && drop.kind === 'replace') {
+      selectTextures(new Set([index!]), index!);
+      replace(tex.file.path, drop.paths[0]);
+    } else if (tex && drop.kind === 'live') {
+      selectTextures(new Set([index!]), index!);
+      run('link', () => linkLiveSource(fixContext, item.id, tex.file.path, drop.paths[0]));
+    }
+  };
 
   /** Link / bake / unlink entries for a texture's PSD or PDN live source. */
   const liveEntries = (tex: ClothItem['textures'][number]): ContextMenuEntry[] =>
@@ -409,6 +430,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     const reverts = rows.filter((r) => item.textures[r].source_path).map((r) => item.textures[r].file.path);
     const entries: ContextMenuEntry[] = [
       { label: 'Rename (F2)', icon: <Pencil className="w-3.5 h-3.5" />, onClick: () => setRenamingTex(i) },
+      {
+        label: `Replace ${tex.texture_letter.toUpperCase()} with Another .ytd...`,
+        icon: <Replace className="w-3.5 h-3.5" />,
+        disabled: busy !== null,
+        onClick: () => replace(tex.file.path),
+      },
       { label: 'Preview on 3D Ped', icon: <Eye className="w-3.5 h-3.5" />, onClick: () => onSelectTexture(i) },
       'separator',
       ...liveEntries(tex),
@@ -682,7 +709,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       className="min-h-[220px] flex-1"
       right={
         <span className="text-[10px] text-[#71717a]">
-          {selection.length > 1 ? `${selection.length} selected · ` : ''}Drag to reorder (sets the letters)
+          {selection.length > 1 ? `${selection.length} selected · ` : ''}Drag to reorder · drop a .ytd on a row to replace it
         </span>
       }
     >
@@ -698,6 +725,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         onRenameStart={setRenamingTex}
         onRenameEnd={renameTexture}
         busyPath={busyPath}
+        onDropFiles={dropFiles}
       />
       <div className="flex flex-wrap items-center gap-0.5 px-1.5 py-1 border-t border-[#2d2d32]">
         <FooterButton icon={<Plus className="w-3.5 h-3.5" />} label="Add" onClick={() => run('add', () => addTexturesTo(fixContext, item.id))} disabled={busy !== null} />

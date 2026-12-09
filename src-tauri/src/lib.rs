@@ -169,10 +169,18 @@ async fn scan_cloth_folder(path: String) -> Result<ScanResponse, String> {
     .map_err(|e| format!("Scan task failed: {}", e))?
 }
 
-/// Native multi-file picker. `kind`: "ydd", "ytd", "image".
+/// Native file picker. `kind`: "ydd", "ytd", "layered", "replace" (one .ytd) or "image".
 #[tauri::command]
 fn pick_files(kind: String) -> Vec<String> {
     let dialog = rfd::FileDialog::new();
+    if kind == "replace" {
+        return dialog
+            .set_title("Replace texture")
+            .add_filter("Texture dictionaries", &["ytd"])
+            .pick_file()
+            .map(|p| vec![p.to_string_lossy().to_string()])
+            .unwrap_or_default();
+    }
     let dialog = match kind.as_str() {
         "ydd" => dialog.set_title("Add drawables").add_filter("Drawables", &["ydd"]),
         "ytd" => dialog.set_title("Add textures").add_filter("Texture dictionaries", &["ytd"]),

@@ -88,8 +88,9 @@ export async function convertTextureFormat(ctx: FixContext, itemId: string, path
   return (items: ClothItem[]) => updateItem(items, itemId, (i) => withReplacedTexture(i, path, gen));
 }
 
-export async function addTexturesTo(ctx: FixContext, itemId: string) {
-  const paths = await tauriInvoke<string[]>('pick_files', { kind: 'ytd' });
+/** Add .ytd files (picked by the user when `picked` is not given) as the next texture variants. */
+export async function addTexturesTo(ctx: FixContext, itemId: string, picked?: string[]) {
+  const paths = picked ?? (await tauriInvoke<string[]>('pick_files', { kind: 'ytd' }));
   if (paths.length === 0) return;
   const current = ctx.getItems().find((i) => i.id === itemId);
   if (!current) return;
@@ -107,9 +108,62 @@ export async function addTexturesTo(ctx: FixContext, itemId: string) {
   ctx.log(`Added ${added.length} texture(s)`, 'success');
 }
 
-/** Link a .psd / .pdn to a texture (picked by the user) for live preview and baking. */
-export async function linkLiveSource(ctx: FixContext, itemId: string, texturePath: string) {
-  const [source] = await tauriInvoke<string[]>('pick_files', { kind: 'layered' });
+const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
+
+/**
+ * Swap the file behind one texture variant for another .ytd (picked by the user when
+ * `newPath` is not given). The variant keeps its letter, name and place in the list; its
+ * optimised copy and live source belong to the old file, so both are dropped.
+ */
+export async function replaceTexture(ctx: FixContext, itemId: string, oldPath: string, newPath?: string) {
+  const picked = newPath ?? (await tauriInvoke<string[]>('pick_files', { kind: 'replace' }))[0];
+  if (!picked || picked === oldPath) return;
+  if (!/\.ytd$/i.test(picked)) throw new Error(`${fileName(picked)} is not a .ytd texture dictionary.`);
+  const item = ctx.getItems().find((i) => i.id === itemId);
+  if (!item?.textures.some((t) => t.file.path === oldPath)) return;
+  const twin = item.textures.find((t) => t.file.path === picked);
+  if (twin) throw new Error(`${fileName(picked)} is already texture ${twin.texture_letter.toUpperCase()} of this drawable.`);
+  const info = await tauriInvoke<ClothFile>('inspect_asset_file', { path: picked });
+  const swap = (i: ClothItem): ClothItem => ({
+    ...i,
+    textures: i.textures.map((t) =>
+      t.file.path === oldPath
+        ? {
+            ...t,
+            file: { ...t.file, path: picked, size_bytes: info.size_bytes, is_oversized: info.is_oversized },
+            source_path: null,
+            live_source: null,
+            live_baked_stamp: null,
+          }
+        : t
+    ),
+    findings: i.findings.filter((f) => f.target !== oldPath),
+  });
+  // Check the new file's mipmaps / resolution (best effort) on this item alone.
+  let checked: Finding[] | null = null;
+  try {
+    const [annotated] = await tauriInvoke<ClothItem[]>('annotate_items', { items: [swap(item)] });
+    checked = annotated.findings.filter((f) => f.target === picked);
+  } catch {
+    // Bridge unavailable: the next texture check will catch up.
+  }
+  let letter = '';
+  await ctx.commit((items) =>
+    updateItem(items, itemId, (i) => {
+      // The texture may have been removed or replaced while the file was checked.
+      const tex = i.textures.find((t) => t.file.path === oldPath);
+      if (!tex || i.textures.some((t) => t.file.path === picked)) return i;
+      letter = tex.texture_letter.toUpperCase();
+      const r = swap(i);
+      return checked ? { ...r, findings: [...r.findings.filter((f) => f.target !== picked), ...checked] } : r;
+    })
+  );
+  if (letter) ctx.log(`Replaced texture ${letter} with ${fileName(picked)}`, 'success');
+}
+
+/** Link a .psd / .pdn to a texture (picked by the user when `picked` is not given) for live preview and baking. */
+export async function linkLiveSource(ctx: FixContext, itemId: string, texturePath: string, picked?: string) {
+  const source = picked ?? (await tauriInvoke<string[]>('pick_files', { kind: 'layered' }))[0];
   if (!source) return;
   await ctx.commit((items) =>
     updateItem(items, itemId, (i) => ({
