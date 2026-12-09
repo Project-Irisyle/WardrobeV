@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { MenuBar, Workspace } from './components/MenuBar';
 import { TextureStudio } from './components/TextureStudio';
 import { TattooWorkspace } from './components/TattooWorkspace';
@@ -11,10 +12,13 @@ import { ConsoleLog, LogEntry } from './components/ConsoleLog';
 import { ExportModal } from './components/ExportModal';
 import { JoaatModal } from './components/JoaatModal';
 import { GameSetupModal, GameStatus } from './components/GameSetupModal';
+import { SettingsModal } from './components/SettingsModal';
+import { ConfirmModal, DialogRequest } from './components/ConfirmModal';
 import { PedViewport } from './components/PedViewport';
 import { StandaloneViewport } from './components/StandaloneViewport';
 import { isTauri, tauriInvoke } from './lib/tauri';
 import {
+  AppSettings,
   ClothItem,
   ClothTexture,
   ExportFormat,
@@ -26,6 +30,14 @@ import {
   ScanResponse,
   Tattoo,
 } from './types/cloth';
+
+const DEFAULT_APP_SETTINGS: AppSettings = {
+  gta_path: null,
+  default_max_dim: 2048,
+  default_export_format: 'five_m_resource',
+  git_track_cache_binaries: false,
+  recent_projects: [],
+};
 
 const DEFAULT_SETTINGS: ProjectSettings = {
   pack_name: 'addon_cloth_pack',
@@ -110,8 +122,26 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
   const [exportFormat, setExportFormat] = useState<ExportFormat>('five_m_resource');
   const [isJoaatModalOpen, setIsJoaatModalOpen] = useState(false);
   const [isGameSetupModalOpen, setIsGameSetupModalOpen] = useState(false);
+  const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
+  const [appSettings, setAppSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
+  const [dialog, setDialog] = useState<DialogRequest | null>(null);
   const [gameStatus, setGameStatus] = useState<GameStatus | null>(null);
   const [isExporting, setIsExporting] = useState(false);
+
+  const askConfirm = (title: string, message: string, opts?: { confirmLabel?: string; danger?: boolean }) =>
+    new Promise<boolean>((resolve) =>
+      setDialog({ title, message, ...opts, resolve: (r) => resolve(Boolean(r)) })
+    );
+
+  const askPrompt = (title: string, message: string, defaultValue: string, type: 'text' | 'number' = 'text') =>
+    new Promise<string | null>((resolve) =>
+      setDialog({
+        title,
+        message,
+        prompt: { defaultValue, type },
+        resolve: (r) => resolve(typeof r === 'string' ? r : null),
+      })
+    );
 
   const [is3DPreviewOpen, setIs3DPreviewOpen] = useState(true);
   const [is3DPreviewPoppedOut, setIs3DPreviewPoppedOut] = useState(false);
@@ -134,7 +164,36 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     setIsDirty(true);
   }, [items, tattoos, settings]);
 
-  const confirmDiscard = () => !isDirty || confirm('You have unsaved changes. Discard them?');
+  const confirmDiscard = async () =>
+    !isDirty || askConfirm('Unsaved Changes', 'You have unsaved changes. Discard them?', { confirmLabel: 'Discard', danger: true });
+
+  // Guard native window close when there are unsaved changes.
+  const dirtyRef = useRef(isDirty);
+  dirtyRef.current = isDirty;
+  useEffect(() => {
+    if (!isTauri) return;
+    let unlisten: (() => void) | undefined;
+    getCurrentWindow()
+      .onCloseRequested(async (event) => {
+        if (!dirtyRef.current) return;
+        event.preventDefault();
+        const ok = await askConfirm('Unsaved Changes', 'You have unsaved changes. Close WardrobeV anyway?', {
+          confirmLabel: 'Close without saving',
+          danger: true,
+        });
+        if (ok) {
+          dirtyRef.current = false;
+          getCurrentWindow().close();
+        }
+      })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      unlisten?.();
+    };
+  }, []);
 
   const handleGenderChange = (gender: PedGender) => {
     setSelectedGender(gender);
@@ -218,6 +277,11 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
 
   useEffect(() => {
     checkGame();
+    if (isTauri) {
+      tauriInvoke<AppSettings>('get_app_settings')
+        .then((s) => setAppSettings(s))
+        .catch(() => {});
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -331,14 +395,14 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     setStudio(null);
   };
 
-  const handleCloseProject = () => {
-    if (!confirmDiscard()) return;
+  const handleCloseProject = async () => {
+    if (!(await confirmDiscard())) return;
     resetProject(null, null);
     addLog('Started a new, empty project.', 'info');
   };
 
   const handleOpenProject = async () => {
-    if (!confirmDiscard()) return;
+    if (!(await confirmDiscard())) return;
     try {
       const path = await tauriInvoke<string | null>('pick_project_file', { save: false });
       if (!path) return;
@@ -347,6 +411,10 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
       const missing = project.items.filter((i) => i.findings.some((f) => f.code === 'missing_file')).length;
       addLog(`Opened ${path} (${project.items.length} drawables, ${project.tattoos.length} tattoos).`, 'success');
       if (missing > 0) addLog(`${missing} item(s) reference files that no longer exist.`, 'warn');
+      if (project.tattoos.length > 0) {
+        const missingTats = await tauriInvoke<string[]>('check_missing_tattoos', { tattoos: project.tattoos }).catch(() => []);
+        if (missingTats.length > 0) addLog(`${missingTats.length} tattoo image(s) missing: ${missingTats.join(', ')}`, 'warn');
+      }
     } catch (err) {
       addLog(`Could not open project: ${String(err)}`, 'error');
     }
@@ -412,7 +480,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     }
   };
 
-  const fixContext: FixContext = { items, commit: applyRefresh, log: addLog };
+  const fixContext: FixContext = { items, commit: applyRefresh, log: addLog, maxDim: appSettings.default_max_dim };
 
   const handleFixAll = async () => {
     if (items.length === 0) return addLog('Nothing to fix. Load some drawables first.', 'warn');
@@ -444,7 +512,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
       addLog('No items to re-index. Load a clothing folder first.', 'warn');
       return;
     }
-    const baseStr = prompt('First slot number for each component (normally 0):', '0');
+    const baseStr = await askPrompt('Sequential Re-Index', 'First slot number for each component (normally 0):', '0', 'number');
     if (baseStr === null) return;
     const baseIndex = parseInt(baseStr, 10);
     if (isNaN(baseIndex) || baseIndex < 0 || baseIndex > 999) {
@@ -536,10 +604,18 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     handleSelectItem(item);
   };
 
-  const handleRemoveSelected = () => {
+  const handleRemoveSelected = async () => {
     const ids = selectedIds.size > 0 ? new Set(selectedIds) : selectedId ? new Set([selectedId]) : new Set<string>();
     if (ids.size === 0) return;
-    if (ids.size > 1 && !confirm(`Remove ${ids.size} drawables from the project? (Files on disk are not deleted.)`)) return;
+    if (
+      ids.size > 1 &&
+      !(await askConfirm('Remove Drawables', `Remove ${ids.size} drawables from the project? (Files on disk are not deleted.)`, {
+        confirmLabel: 'Remove',
+        danger: true,
+      }))
+    ) {
+      return;
+    }
     applyRefresh(items.filter((i) => !ids.has(i.id)));
     if (selectedId && ids.has(selectedId)) setSelectedId(null);
     setSelectedIds(new Set());
@@ -609,6 +685,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
         onExportDLC={() => openExport('singleplayer_dlc')}
         onOpenJoaat={() => setIsJoaatModalOpen(true)}
         onOpenGameSetup={() => setIsGameSetupModalOpen(true)}
+        onOpenSettings={() => setIsSettingsModalOpen(true)}
         onCloseProject={handleCloseProject}
         conflictCount={conflictCount}
         totalCount={items.length}
@@ -742,6 +819,22 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
         onExtractAssets={handleExtractGameAssets}
         onRefreshStatus={checkGame}
       />
+
+      <SettingsModal
+        isOpen={isSettingsModalOpen}
+        onClose={() => setIsSettingsModalOpen(false)}
+        settings={appSettings}
+        onSave={async (next) => {
+          await tauriInvoke('save_app_settings', { appSettings: next });
+          setAppSettings(next);
+          addLog('Saved application settings.', 'success');
+          checkGame();
+        }}
+        onBrowseGta={handleSelectGameFolder}
+        onLog={addLog}
+      />
+
+      <ConfirmModal dialog={dialog} onDone={() => setDialog(null)} />
     </div>
   );
 }

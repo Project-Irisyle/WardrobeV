@@ -267,6 +267,20 @@ export interface GeneratedTexture {
   textures: TextureInfo[];
 }
 
+export interface RecentProject {
+  name: string;
+  path: string;
+  last_opened: number;
+}
+
+export interface AppSettings {
+  gta_path: string | null;
+  default_max_dim: number;
+  default_export_format: ExportFormat;
+  git_track_cache_binaries: boolean;
+  recent_projects: RecentProject[];
+}
+
 export interface ProjectSettings {
   pack_name: string;
   target_folder: string;

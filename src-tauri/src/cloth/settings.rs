@@ -1,0 +1,117 @@
+//! Global application settings persisted in `%APPDATA%/WardrobeV/settings.json`.
+
+use super::types::ExportFormat;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::PathBuf;
+
+fn default_max_dim() -> u32 {
+    2048
+}
+
+fn default_export_format() -> ExportFormat {
+    ExportFormat::FiveMResource
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecentProject {
+    pub name: String,
+    pub path: String,
+    pub last_opened: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppSettings {
+    #[serde(default)]
+    pub gta_path: Option<String>,
+    #[serde(default = "default_max_dim")]
+    pub default_max_dim: u32,
+    #[serde(default = "default_export_format")]
+    pub default_export_format: ExportFormat,
+    #[serde(default)]
+    pub git_track_cache_binaries: bool,
+    #[serde(default)]
+    pub recent_projects: Vec<RecentProject>,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        Self {
+            gta_path: None,
+            default_max_dim: default_max_dim(),
+            default_export_format: default_export_format(),
+            git_track_cache_binaries: false,
+            recent_projects: Vec::new(),
+        }
+    }
+}
+
+pub fn settings_path() -> PathBuf {
+    let base = std::env::var("APPDATA")
+        .or_else(|_| std::env::var("LOCALAPPDATA"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| std::env::temp_dir());
+    let dir = base.join("WardrobeV");
+    let _ = fs::create_dir_all(&dir);
+    dir.join("settings.json")
+}
+
+pub fn load() -> AppSettings {
+    let path = settings_path();
+    fs::read_to_string(&path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+pub fn save(settings: &AppSettings) -> Result<(), String> {
+    let path = settings_path();
+    let json = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, json).map_err(|e| format!("Failed to write settings: {}", e))?;
+    fs::rename(&tmp, &path).map_err(|e| format!("Failed to save settings: {}", e))
+}
+
+pub fn record_recent(name: &str, path: &str) -> AppSettings {
+    let mut s = load();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    s.recent_projects.retain(|r| !r.path.eq_ignore_ascii_case(path));
+    s.recent_projects.insert(
+        0,
+        RecentProject {
+            name: name.to_string(),
+            path: path.to_string(),
+            last_opened: now,
+        },
+    );
+    s.recent_projects.truncate(12);
+    let _ = save(&s);
+    s
+}
+
+/// Remove cached preview PNGs and generated files in `%LOCALAPPDATA%/WardrobeV/cache/drawables`.
+/// Returns bytes freed.
+pub fn clear_preview_cache() -> Result<u64, String> {
+    let base = std::env::var("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| std::env::temp_dir())
+        .join("WardrobeV")
+        .join("cache")
+        .join("drawables");
+    if !base.exists() {
+        return Ok(0);
+    }
+    let mut freed = 0u64;
+    for entry in walkdir::WalkDir::new(&base).into_iter().filter_map(|e| e.ok()) {
+        if entry.file_type().is_file() {
+            if let Ok(m) = entry.metadata() {
+                freed += m.len();
+            }
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+    Ok(freed)
+}

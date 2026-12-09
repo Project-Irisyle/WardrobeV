@@ -405,11 +405,16 @@ pub fn refresh_status(items: &mut [ClothItem]) {
                 ),
             ));
         }
-        // Drop texture findings that point at textures no longer attached.
+        // Drop texture findings that point at textures no longer attached (keep MissingFile targets for drawables/1P).
         let paths: Vec<&str> = item.textures.iter().map(|t| t.file.path.as_str()).collect();
-        item.findings.retain(|f| match &f.target {
-            Some(t) => paths.contains(&t.as_str()),
-            None => true,
+        item.findings.retain(|f| {
+            if f.code == FindingCode::MissingFile {
+                return true;
+            }
+            match &f.target {
+                Some(t) => paths.contains(&t.as_str()),
+                None => true,
+            }
         });
 
         item.status = if count > 1 {

@@ -214,23 +214,40 @@ pub fn annotate(items: &mut [ClothItem]) -> Result<(), String> {
 pub fn check_missing_files(items: &mut [ClothItem]) {
     for item in items.iter_mut() {
         item.findings.retain(|f| f.code != FindingCode::MissingFile);
-        let mut missing: Vec<String> = Vec::new();
         if !Path::new(&item.drawable_file.path).is_file() {
-            missing.push(item.drawable_file.path.clone());
+            item.findings.push(Finding::on(
+                FindingCode::MissingFile,
+                &item.drawable_file.path,
+                format!("Drawable not found: {}", item.drawable_file.path),
+            ));
         }
         for t in &item.textures {
             if !Path::new(&t.file.path).is_file() {
-                missing.push(t.file.path.clone());
+                item.findings.push(Finding::on(
+                    FindingCode::MissingFile,
+                    &t.file.path,
+                    format!("Texture not found: {}", t.file.path),
+                ));
             }
         }
         if let Some(fp) = &item.first_person_path {
             if !Path::new(fp).is_file() {
-                missing.push(fp.clone());
+                item.findings.push(Finding::on(
+                    FindingCode::MissingFile,
+                    fp,
+                    format!("First-person model not found: {}", fp),
+                ));
             }
-        }
-        for m in missing {
-            item.findings.push(Finding::new(FindingCode::MissingFile, format!("File not found: {}", m)));
         }
     }
     refresh_status(items);
+}
+
+/// Return names of tattoos whose image files no longer exist on disk.
+pub fn missing_tattoo_files(tattoos: &[Tattoo]) -> Vec<String> {
+    tattoos
+        .iter()
+        .filter(|t| !Path::new(&t.image_path).is_file())
+        .map(|t| format!("{} ({})", t.name, t.image_path))
+        .collect()
 }

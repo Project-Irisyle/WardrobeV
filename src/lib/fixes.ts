@@ -1,4 +1,4 @@
-import { ClothItem, Finding, GeneratedTexture, PedGender } from '../types/cloth';
+import { ClothFile, ClothItem, Finding, GeneratedTexture, PedGender } from '../types/cloth';
 import { tauriInvoke } from './tauri';
 
 const MAX_TEXTURES = 26;
@@ -10,6 +10,8 @@ export interface FixContext {
   /** Replace the item list; the backend re-derives names and statuses. */
   commit: (next: ClothItem[]) => Promise<void>;
   log: (message: string, level?: 'info' | 'warn' | 'error' | 'success') => void;
+  /** Maximum texture dimension used by Optimise / Fix All (defaults to 2048). */
+  maxDim?: number;
 }
 
 export interface FixAction {
@@ -49,7 +51,7 @@ export function withReplacedTexture(item: ClothItem, oldPath: string, gen: Gener
 }
 
 export async function optimiseTexture(ctx: FixContext, itemId: string, path: string) {
-  const gen = await tauriInvoke<GeneratedTexture>('optimise_texture', { path, maxDim: OPTIMISE_MAX_DIM });
+  const gen = await tauriInvoke<GeneratedTexture>('optimise_texture', { path, maxDim: ctx.maxDim ?? OPTIMISE_MAX_DIM });
   const t = gen.textures[0];
   ctx.log(`Optimised ${path.split(/[\\/]/).pop()}${t ? `: ${t.width}x${t.height} ${t.format}, ${t.mip_levels} mips` : ''}`, 'success');
   return (items: ClothItem[]) => update(items, itemId, (i) => withReplacedTexture(i, path, gen));
@@ -121,8 +123,47 @@ export function fixesFor(item: ClothItem, finding: Finding, ctx: FixContext): Fi
       return finding.target ? [optimise(finding.target)] : [];
     case 'texture_unreadable':
       return finding.target ? [removeTexture(finding.target)] : [];
-    case 'missing_file':
-      return [removeItem];
+    case 'missing_file': {
+      const target = finding.target;
+      const isTex = target ? item.textures.some((t) => t.file.path === target) : false;
+      const isFp = target ? item.first_person_path === target : false;
+      const relink: FixAction = {
+        label: 'Locate file...',
+        run: async () => {
+          const [picked] = await tauriInvoke<string[]>('pick_files', { kind: isTex ? 'ytd' : 'ydd' });
+          if (!picked) return;
+          const info = await tauriInvoke<ClothFile>('inspect_asset_file', { path: picked });
+          const next = update(ctx.items, item.id, (i) => {
+            if (isTex && target) {
+              return {
+                ...i,
+                textures: i.textures.map((t) =>
+                  t.file.path === target
+                    ? { ...t, file: { ...t.file, path: picked, size_bytes: info.size_bytes, is_oversized: info.is_oversized } }
+                    : t
+                ),
+                findings: i.findings.filter((f) => !(f.code === 'missing_file' && f.target === target)),
+              };
+            }
+            if (isFp) {
+              return {
+                ...i,
+                first_person_path: picked,
+                findings: i.findings.filter((f) => !(f.code === 'missing_file' && f.target === target)),
+              };
+            }
+            return {
+              ...i,
+              drawable_file: { ...i.drawable_file, path: picked, size_bytes: info.size_bytes, is_oversized: info.is_oversized },
+              findings: i.findings.filter((f) => !(f.code === 'missing_file' && f.target === target)),
+            };
+          });
+          await ctx.commit(next);
+          ctx.log(`Relinked missing file to ${picked}`, 'success');
+        },
+      };
+      return [relink, removeItem];
+    }
     default:
       // unrecognised_name: choose a component in the editor. oversized_drawable: needs a 3D tool.
       return [];

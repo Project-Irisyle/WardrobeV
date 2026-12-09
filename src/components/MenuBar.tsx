@@ -33,6 +33,7 @@ interface MenuBarProps {
   onExportDLC: () => void;
   onOpenJoaat: () => void;
   onOpenGameSetup: () => void;
+  onOpenSettings: () => void;
   onCloseProject: () => void;
   conflictCount: number;
   totalCount: number;
@@ -78,6 +79,8 @@ export const MenuBar: React.FC<MenuBarProps> = (p) => {
         'separator',
         { label: 'JOAAT Hash Calculator', onClick: p.onOpenJoaat },
         { label: 'GTA V Setup & Base Ped Extraction', onClick: p.onOpenGameSetup },
+        'separator',
+        { label: 'Settings...', onClick: p.onOpenSettings },
       ],
     },
     {

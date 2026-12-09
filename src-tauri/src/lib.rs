@@ -1,5 +1,6 @@
 pub mod cloth;
 
+use cloth::settings::{self, AppSettings};
 use cloth::textures::{self, GeneratedTexture};
 use cloth::{
     bridge, joaat_hash, joaat_hex, name_hash, refresh_status, ClothExporter, ClothFile, ClothItem,
@@ -33,8 +34,12 @@ fn select_gta_directory() -> Option<String> {
 fn check_game_installation() -> GameDetectionResult {
     let keys_cached = GameExtractor::get_cache_dir().join("keys").join("gtav_aes_key.dat").exists();
     let base_ped_extracted = GameExtractor::is_base_ped_cached();
+    let saved_gta = settings::load()
+        .gta_path
+        .map(PathBuf::from)
+        .filter(|p| GameExtractor::is_game_dir(p));
 
-    match GameExtractor::detect_game_directory() {
+    match saved_gta.or_else(GameExtractor::detect_game_directory) {
         Some(game_dir) => GameDetectionResult {
             found: true,
             game_path: Some(game_dir.to_string_lossy().to_string()),
@@ -69,6 +74,9 @@ async fn extract_base_game_assets(custom_path: Option<String>) -> Result<String,
             ));
         }
         let out = GameExtractor::extract_base_peds(&game_dir)?;
+        let mut s = settings::load();
+        s.gta_path = Some(game_dir.to_string_lossy().to_string());
+        let _ = settings::save(&s);
         Ok(format!("Extracted base ped assets successfully to: {}", out.display()))
     })
     .await
@@ -344,6 +352,26 @@ async fn get_drawable_mesh(ydd_path: String, ytd_path: Option<String>) -> Result
 }
 
 #[tauri::command]
+fn get_app_settings() -> AppSettings {
+    settings::load()
+}
+
+#[tauri::command]
+fn save_app_settings(app_settings: AppSettings) -> Result<(), String> {
+    settings::save(&app_settings)
+}
+
+#[tauri::command]
+fn clear_app_cache() -> Result<u64, String> {
+    settings::clear_preview_cache()
+}
+
+#[tauri::command]
+fn check_missing_tattoos(tattoos: Vec<cloth::Tattoo>) -> Vec<String> {
+    textures::missing_tattoo_files(&tattoos)
+}
+
+#[tauri::command]
 async fn open_popout_viewport(app: tauri::AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("ped-viewport") {
         let _ = win.unminimize();
@@ -411,7 +439,11 @@ pub fn run() {
             get_base_ped_mesh,
             get_drawable_mesh,
             open_popout_viewport,
-            close_popout_viewport
+            close_popout_viewport,
+            get_app_settings,
+            save_app_settings,
+            clear_app_cache,
+            check_missing_tattoos
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
