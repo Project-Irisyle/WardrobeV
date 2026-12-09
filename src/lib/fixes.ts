@@ -108,18 +108,29 @@ export const LAYERED_FILE = /\.(psd|psb|pdn)$/i;
 /** Files that can be linked as a texture's source or previewed on the 3D ped. */
 export const isSourceFile = (path: string) => LAYERED_FILE.test(path) || IMAGE_FILE.test(path);
 
+/** A .ytd ready to use, and the image it was made from (linked as the texture's source). */
+export interface ImportedTexture {
+  path: string;
+  source: string | null;
+  /** Change stamp of `source` just before it was read. */
+  stamp: number | null;
+}
+
+/** Source-link fields for a texture made from `imported`. */
+const sourceLink = (imported: ImportedTexture) => ({ live_source: imported.source, live_baked_stamp: imported.stamp });
+
 /**
  * Turn picked or dropped files into .ytd paths: a .ytd is used as it is, and an image is
  * converted into a new .ytd in the project's Cache (max size and format from the settings).
  */
-export async function importTextureFiles(ctx: FixContext, paths: string[]): Promise<string[]> {
-  const out: string[] = [];
+export async function importTextureFiles(ctx: FixContext, paths: string[]): Promise<ImportedTexture[]> {
+  const out: ImportedTexture[] = [];
   const total = paths.filter((p) => IMAGE_FILE.test(p)).length;
   let done = 0;
   try {
     for (const p of paths) {
       if (/\.ytd$/i.test(p)) {
-        out.push(p);
+        out.push({ path: p, source: null, stamp: null });
         continue;
       }
       if (!IMAGE_FILE.test(p)) {
@@ -136,9 +147,10 @@ export async function importTextureFiles(ctx: FixContext, paths: string[]): Prom
   return out;
 }
 
-/** Convert one image; returns the new .ytd path, or nothing when it failed (logged). */
-async function importImage(ctx: FixContext, p: string): Promise<string[]> {
+/** Convert one image; returns the new .ytd, or nothing when it failed (logged). */
+async function importImage(ctx: FixContext, p: string): Promise<ImportedTexture[]> {
   try {
+    const stamp = await tauriInvoke<number>('source_file_stamp', { path: p }).catch(() => null);
     const gen = await tauriInvoke<GeneratedTexture>('import_image_texture', {
       path: p,
       maxDim: ctx.maxDim ?? OPTIMISE_MAX_DIM,
@@ -147,7 +159,7 @@ async function importImage(ctx: FixContext, p: string): Promise<string[]> {
     });
     const t = gen.textures[0];
     ctx.log(`Imported ${fileName(p)}${t ? `: ${t.width}x${t.height} ${t.format}, ${t.mip_levels} mips` : ''}`, 'success');
-    return [gen.path];
+    return [{ path: gen.path, source: p, stamp }];
   } catch (err) {
     ctx.log(`Could not import ${fileName(p)}: ${String(err)}`, 'error');
     return [];
@@ -161,13 +173,19 @@ async function importImage(ctx: FixContext, p: string): Promise<string[]> {
 export async function addTexturesTo(ctx: FixContext, itemId: string, picked?: string[]) {
   const chosen = picked ?? (await tauriInvoke<string[]>('pick_files', { kind: 'ytd' }));
   if (chosen.length === 0) return;
-  const paths = await importTextureFiles(ctx, chosen);
-  if (paths.length === 0) return;
+  const imported = await importTextureFiles(ctx, chosen);
+  if (imported.length === 0) return;
   const current = ctx.getItems().find((i) => i.id === itemId);
   if (!current) return;
   // The backend appends and checks the new files; merge only the texture side back in.
+  const paths = imported.map((t) => t.path);
   const [withNew] = await tauriInvoke<ClothItem[]>('attach_textures', { items: [current], itemId, paths });
-  const added = withNew.textures.filter((t) => !current.textures.some((c) => c.file.path === t.file.path));
+  const added = withNew.textures
+    .filter((t) => !current.textures.some((c) => c.file.path === t.file.path))
+    .map((t) => {
+      const from = imported.find((m) => m.path === t.file.path);
+      return from?.source ? { ...t, ...sourceLink(from) } : t;
+    });
   const newFindings = withNew.findings.filter((f) => added.some((t) => t.file.path === f.target));
   await ctx.commit((items) =>
     updateItem(items, itemId, (i) => ({
@@ -182,8 +200,8 @@ export async function addTexturesTo(ctx: FixContext, itemId: string, picked?: st
 /**
  * Swap the file behind one texture variant for another .ytd or image (picked by the user
  * when `newPath` is not given; images are converted first). The variant keeps its letter,
- * name and place in the list; its optimised copy and source file belong to the old file,
- * so both are dropped.
+ * name and place in the list. Its optimised copy and source file belong to the old file, so
+ * both are dropped; an image becomes the new source file.
  */
 export async function replaceTexture(ctx: FixContext, itemId: string, oldPath: string, newPath?: string) {
   const chosen = newPath ?? (await tauriInvoke<string[]>('pick_files', { kind: 'replace' }))[0];
@@ -193,8 +211,9 @@ export async function replaceTexture(ctx: FixContext, itemId: string, oldPath: s
   if (!before?.textures.some((t) => t.file.path === oldPath)) return;
   const twin = before.textures.find((t) => t.file.path === chosen);
   if (twin) throw new Error(`${fileName(chosen)} is already texture ${twin.texture_letter.toUpperCase()} of this drawable.`);
-  const [picked] = await importTextureFiles(ctx, [chosen]);
-  if (!picked) return;
+  const [imported] = await importTextureFiles(ctx, [chosen]);
+  if (!imported) return;
+  const picked = imported.path;
   // Read the item again: converting an image takes a while.
   const item = ctx.getItems().find((i) => i.id === itemId);
   if (!item?.textures.some((t) => t.file.path === oldPath)) return;
@@ -207,8 +226,7 @@ export async function replaceTexture(ctx: FixContext, itemId: string, oldPath: s
             ...t,
             file: { ...t.file, path: picked, size_bytes: info.size_bytes, is_oversized: info.is_oversized },
             source_path: null,
-            live_source: null,
-            live_baked_stamp: null,
+            ...sourceLink(imported),
           }
         : t
     ),
@@ -449,8 +467,9 @@ export function fixesFor(item: ClothItem, finding: Finding, ctx: FixContext): Fi
           const [chosen] = await tauriInvoke<string[]>('pick_files', { kind: isTex ? 'replace' : 'ydd' });
           if (!chosen) return;
           // A texture can be relinked to an image, which is converted to a .ytd first.
-          const [picked] = isTex ? await importTextureFiles(ctx, [chosen]) : [chosen];
-          if (!picked) return;
+          const [imported] = isTex ? await importTextureFiles(ctx, [chosen]) : [{ path: chosen, source: null, stamp: null }];
+          if (!imported) return;
+          const picked = imported.path;
           const info = await tauriInvoke<ClothFile>('inspect_asset_file', { path: picked });
           const clear = (i: ClothItem) => i.findings.filter((f) => !(f.code === 'missing_file' && f.target === target));
           await ctx.commit((items) =>
@@ -460,7 +479,11 @@ export function fixesFor(item: ClothItem, finding: Finding, ctx: FixContext): Fi
                   ...i,
                   textures: i.textures.map((t) =>
                     t.file.path === target
-                      ? { ...t, file: { ...t.file, path: picked, size_bytes: info.size_bytes, is_oversized: info.is_oversized } }
+                      ? {
+                          ...t,
+                          file: { ...t.file, path: picked, size_bytes: info.size_bytes, is_oversized: info.is_oversized },
+                          ...(imported.source ? sourceLink(imported) : {}),
+                        }
                       : t
                   ),
                   findings: clear(i),

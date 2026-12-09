@@ -32,7 +32,7 @@
 - Automatically detects slot collisions, missing or excess textures (>26), guessed gender, unrecognised filenames, missing files, oversized files (>16 MB FiveM streaming warning), missing mipmaps, and textures over 2048 px.
 - Every finding includes contextual **Fix** buttons, plus **Fix All** to automatically renumber collisions, trim excess textures, downscale oversized textures, and regenerate mipmaps.
 - **Non-destructive**: Optimized and converted textures are saved as new copies—your original files are never overwritten, and you can revert at any time.
-- **Linked source files**: Link a Photoshop (`.psd`), Paint.NET (`.pdn`) or image file to a texture and bake it into the `.ytd` whenever you like, keeping its normal / specular maps. Changed sources are always baked before export. PSDs need *Maximize Compatibility* (the default).
+- **Linked source files**: Link a Photoshop (`.psd`), Paint.NET (`.pdn`) or image file to a texture (textures imported from an image are linked to it automatically) and bake it into the `.ytd` whenever you like, keeping its normal / specular maps. When you save a source file, WardrobeV can update the texture for you, ask first, or leave it (**Settings**). Changed sources are always baked before export. PSDs need *Maximize Compatibility* (the default).
 - **3D preview file**: Show a `.psd`, `.pdn` or image on a drawable in the 3D viewport without linking it to any texture (**3D Preview** under the texture list, or drop a PSD / PDN beside the rows). It reloads each time you save it, so one PSD holding every colour variant can be previewed by toggling its layers.
 
 ### Tattoos & Badges

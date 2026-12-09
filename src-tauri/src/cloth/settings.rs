@@ -25,6 +25,10 @@ fn default_track_cache_binaries() -> bool {
     true
 }
 
+fn default_source_updates() -> String {
+    "ask".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RecentProject {
     pub name: String,
@@ -46,6 +50,9 @@ pub struct AppSettings {
     pub git_track_cache_binaries: bool,
     #[serde(default = "default_auto_check_updates")]
     pub auto_check_updates: bool,
+    /// What to do when a texture's linked source file is saved: "off", "ask" or "on".
+    #[serde(default = "default_source_updates")]
+    pub source_updates: String,
     #[serde(default)]
     pub recent_projects: Vec<RecentProject>,
 }
@@ -59,6 +66,7 @@ impl Default for AppSettings {
             default_export_format: default_export_format(),
             git_track_cache_binaries: default_track_cache_binaries(),
             auto_check_updates: default_auto_check_updates(),
+            source_updates: default_source_updates(),
             recent_projects: Vec::new(),
         }
     }

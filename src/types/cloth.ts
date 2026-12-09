@@ -135,9 +135,12 @@ export interface ClothTexture {
   source_path?: string | null;
   /** The user's name for this variant (editor only, not exported). */
   label?: string | null;
-  /** Linked source file (.psd / .pdn / image): baked into `file` on request and before export. */
+  /**
+   * Linked source file (.psd / .pdn, or the image the texture was imported from). Baked into
+   * `file` on request, when it is saved (see `source_updates`) and before export.
+   */
   live_source?: string | null;
-  /** Change stamp of `live_source` when it was last baked. */
+  /** Change stamp of `live_source` when it was last baked or imported. */
   live_baked_stamp?: number | null;
 }
 
@@ -301,8 +304,12 @@ export interface AppSettings {
   default_export_format: ExportFormat;
   git_track_cache_binaries: boolean;
   auto_check_updates: boolean;
+  /** What to do when a linked source file is saved. */
+  source_updates: SourceUpdateMode;
   recent_projects: RecentProject[];
 }
+
+export type SourceUpdateMode = 'off' | 'ask' | 'on';
 
 export interface UpdateCheckResult {
   current_version: string;

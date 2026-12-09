@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { X, Settings as SettingsIcon, Trash2, Check, FolderOpen } from 'lucide-react';
-import { AppSettings, ExportFormat, GTA_TEXTURE_FORMATS } from '../types/cloth';
+import { AppSettings, ExportFormat, GTA_TEXTURE_FORMATS, SourceUpdateMode } from '../types/cloth';
 import { tauriInvoke } from '../lib/tauri';
 
 interface SettingsModalProps {
@@ -139,6 +139,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <option key={f.id} value={f.id}>{f.label}</option>
               ))}
             </select>
+          </div>
+
+          <div>
+            <label className="text-[11px] text-[#a1a1aa] block mb-1">When a Linked Source File Is Saved</label>
+            <select
+              value={draft.source_updates ?? 'ask'}
+              onChange={(e) => setDraft({ ...draft, source_updates: e.target.value as SourceUpdateMode })}
+              className={`${inputCls} w-full`}
+            >
+              <option value="off">Off: leave the texture until I bake it</option>
+              <option value="ask">Ask: offer to update the texture</option>
+              <option value="on">On: update the texture straight away</option>
+            </select>
+            <span className="block text-[10px] text-[#71717a] mt-1">
+              Applies to textures imported from an image and to linked PSD / PDN files. Changed sources are always baked before export.
+            </span>
           </div>
 
           <label className="flex items-start gap-2 text-[11px] text-[#d4d4d8] cursor-pointer pt-1">

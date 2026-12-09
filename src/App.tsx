@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect, useRef } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { MenuBar, Workspace } from './components/MenuBar';
 import { TattooWorkspace } from './components/TattooWorkspace';
-import { FixContext, ItemsUpdate, bakeSources, findStaleSources, fixAll } from './lib/fixes';
+import { FixContext, ItemsUpdate, StaleSource, bakeSources, findStaleSources, fixAll } from './lib/fixes';
 import { DrawableList, FilterMode, SelectMode } from './components/DrawableList';
 import { ResizeHandle, usePaneSize } from './components/Resizable';
 import { StatusBar } from './components/StatusBar';
@@ -44,6 +44,7 @@ const DEFAULT_APP_SETTINGS: AppSettings = {
   default_export_format: 'five_m_resource',
   git_track_cache_binaries: true,
   auto_check_updates: true,
+  source_updates: 'ask',
   recent_projects: [],
 };
 
@@ -885,6 +886,67 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     textureFormat: appSettings.default_texture_format || 'bc7',
     projectDir,
   };
+  const fixContextRef = useRef(fixContext);
+  fixContextRef.current = fixContext;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const dialogRef = useRef(dialog);
+  dialogRef.current = dialog;
+
+  // Linked source files saved since their last bake: update the textures, ask first, or
+  // leave them, per the setting. A never-baked link only reacts to saves after it is first
+  // seen, and a declined update is not offered again until the file is saved again.
+  const handledSourcesRef = useRef<Map<string, number>>(new Map());
+  const sourceUpdates = appSettings.source_updates ?? 'ask';
+  useEffect(() => {
+    if (!isTauri || sourceUpdates === 'off') return;
+    let checking = false;
+    let alive = true;
+    const check = async () => {
+      if (checking || busyRef.current !== null || dialogRef.current !== null || document.hidden) return;
+      checking = true;
+      try {
+        const items = itemsRef.current;
+        const handled = handledSourcesRef.current;
+        const key = (s: StaleSource) => `${s.itemId}|${s.source}`;
+        const stale = (await findStaleSources(items)).filter((s) => {
+          const tex = items.find((i) => i.id === s.itemId)?.textures.find((t) => t.file.path === s.texturePath);
+          const seen = handled.get(key(s));
+          if (tex?.live_baked_stamp == null && seen === undefined) {
+            handled.set(key(s), s.stamp);
+            return false;
+          }
+          return seen !== s.stamp;
+        });
+        if (!alive || stale.length === 0) return;
+        stale.forEach((s) => handled.set(key(s), s.stamp));
+        if (sourceUpdates === 'ask') {
+          const names = [...new Set(stale.map((s) => s.source.split(/[\\/]/).pop()))];
+          const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+          const ok = await askConfirm(
+            'Source File Updated',
+            `${list} ${names.length === 1 ? 'was' : 'were'} saved. Update ${stale.length === 1 ? 'the texture' : `${stale.length} textures`} now?`,
+            { confirmLabel: 'Update' }
+          );
+          if (!ok || !alive) return;
+        }
+        const n = await withBusy('Updating textures from source files...', () => bakeSources(fixContextRef.current, stale));
+        if (n > 0) addLog(`Updated ${n} texture(s) from their source files.`, 'success');
+      } catch (err) {
+        addLog(`Could not check linked source files: ${String(err)}`, 'warn');
+      } finally {
+        checking = false;
+      }
+    };
+    const timer = setInterval(check, 2000);
+    window.addEventListener('focus', check);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      window.removeEventListener('focus', check);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sourceUpdates]);
 
   const handleFixAll = async () => {
     if (items.length === 0) return addLog('Nothing to fix. Load some drawables first.', 'warn');
