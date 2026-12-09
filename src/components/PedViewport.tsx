@@ -77,6 +77,95 @@ function disposeMesh(mesh: THREE.Mesh) {
   else mesh.material?.dispose();
 }
 
+type AlphaMode = 'opaque' | 'cutout' | 'blend-translucent' | 'blend-mostly-opaque';
+
+/** Inspect a loaded texture's alpha channel on a small offscreen canvas (<1ms) to pick the right Three.js alpha mode. */
+function detectTextureAlphaMode(tex: THREE.Texture): AlphaMode {
+  if (tex.userData?.alphaMode) return tex.userData.alphaMode as AlphaMode;
+  const img = tex.image as HTMLImageElement | HTMLCanvasElement | undefined;
+  if (!img) return 'opaque';
+  const w = Math.min(128, ('naturalWidth' in img ? img.naturalWidth : img.width) || 0);
+  const h = Math.min(128, ('naturalHeight' in img ? img.naturalHeight : img.height) || 0);
+  if (w === 0 || h === 0) return 'opaque';
+
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return 'opaque';
+    ctx.drawImage(img, 0, 0, w, h);
+    const data = ctx.getImageData(0, 0, w, h).data;
+    const total = w * h;
+    let transparentPx = 0;
+    let semiPx = 0;
+    let opaquePx = 0;
+    for (let i = 3; i < data.length; i += 4) {
+      const a = data[i];
+      if (a < 15) transparentPx++;
+      else if (a <= 240) semiPx++;
+      else opaquePx++;
+    }
+    let mode: AlphaMode = 'opaque';
+    if (transparentPx > 0 || semiPx > 0) {
+      if (semiPx / total > 0.02) {
+        mode = opaquePx / total < 0.5 ? 'blend-translucent' : 'blend-mostly-opaque';
+      } else {
+        mode = 'cutout';
+      }
+    }
+    tex.userData = { ...tex.userData, alphaMode: mode };
+    return mode;
+  } catch {
+    return 'opaque';
+  }
+}
+
+function applyMaterialAlpha(
+  mat: THREE.MeshStandardMaterial,
+  mesh: THREE.Mesh,
+  tex: THREE.Texture | null,
+  showTextures: boolean,
+  isDecal: boolean
+) {
+  if (isDecal) {
+    mat.polygonOffset = true;
+    mat.polygonOffsetFactor = -1;
+    mat.polygonOffsetUnits = -1;
+  }
+  if (!showTextures || !tex) {
+    mat.transparent = false;
+    mat.alphaTest = 0;
+    mat.depthWrite = true;
+    mesh.renderOrder = isDecal ? 2 : 0;
+    mat.needsUpdate = true;
+    return;
+  }
+  const mode = detectTextureAlphaMode(tex);
+  if (mode === 'opaque') {
+    mat.transparent = false;
+    mat.alphaTest = 0;
+    mat.depthWrite = true;
+    mesh.renderOrder = isDecal ? 2 : 0;
+  } else if (mode === 'cutout') {
+    mat.transparent = false;
+    mat.alphaTest = 0.45;
+    mat.depthWrite = true;
+    mesh.renderOrder = isDecal ? 2 : 0;
+  } else if (mode === 'blend-translucent') {
+    mat.transparent = true;
+    mat.alphaTest = 0.01;
+    mat.depthWrite = false;
+    mesh.renderOrder = isDecal ? 2 : 1;
+  } else {
+    mat.transparent = true;
+    mat.alphaTest = 0.05;
+    mat.depthWrite = !isDecal;
+    mesh.renderOrder = isDecal ? 2 : 1;
+  }
+  mat.needsUpdate = true;
+}
+
 export const PedViewport: React.FC<PedViewportProps> = ({
   selectedItem,
   selectedTextureIndex = 0,
@@ -606,33 +695,15 @@ export const PedViewport: React.FC<PedViewportProps> = ({
             geo.setIndex(part.indices);
             if (!geo.getAttribute('normal')) geo.computeVertexNormals();
 
+            const isDecal = selectedSlot === 'decals';
             let clothTex: THREE.Texture | null = null;
-            if (part.textureDataUrl) {
-              try {
-                clothTex = textureLoader.load(part.textureDataUrl);
-                clothTex.colorSpace = THREE.SRGBColorSpace;
-                clothTex.wrapS = THREE.RepeatWrapping;
-                clothTex.wrapT = THREE.RepeatWrapping;
-                clothingTexturesRef.current.set(partIdx, clothTex);
-              } catch { }
-            }
-
             let clothNorm: THREE.Texture | null = null;
-            if (part.normalDataUrl) {
-              try {
-                clothNorm = textureLoader.load(part.normalDataUrl);
-                clothNorm.colorSpace = THREE.NoColorSpace;
-                clothNorm.wrapS = THREE.RepeatWrapping;
-                clothNorm.wrapT = THREE.RepeatWrapping;
-                clothingNormalsRef.current.set(partIdx, clothNorm);
-              } catch { }
-            }
 
             const mat = new THREE.MeshStandardMaterial({
-              map: showTextures ? clothTex : null,
-              normalMap: clothNorm,
+              map: null,
+              normalMap: null,
               normalScale: new THREE.Vector2(0.85, -0.85),
-              color: showTextures && clothTex ? 0xffffff : 0x3b82f6,
+              color: 0x3b82f6,
               roughness: 0.92,
               metalness: 0.0,
               wireframe: isWireframe,
@@ -640,8 +711,42 @@ export const PedViewport: React.FC<PedViewportProps> = ({
             });
 
             const clothMesh = new THREE.Mesh(geo, mat);
-            clothMesh.castShadow = true;
+            clothMesh.userData.isDecal = isDecal;
+            clothMesh.castShadow = !isDecal;
             clothMesh.receiveShadow = true;
+
+            if (part.textureDataUrl) {
+              try {
+                clothTex = textureLoader.load(part.textureDataUrl, (loaded) => {
+                  if (isCancelled || !isMountedRef.current) return;
+                  applyMaterialAlpha(mat, clothMesh, loaded, displayRef.current.showTextures, isDecal);
+                });
+                clothTex.colorSpace = THREE.SRGBColorSpace;
+                clothTex.wrapS = THREE.RepeatWrapping;
+                clothTex.wrapT = THREE.RepeatWrapping;
+                clothingTexturesRef.current.set(partIdx, clothTex);
+                if (showTextures) {
+                  mat.map = clothTex;
+                  mat.color.set(0xffffff);
+                }
+              } catch { }
+            }
+
+            if (part.normalDataUrl) {
+              try {
+                clothNorm = textureLoader.load(part.normalDataUrl);
+                clothNorm.colorSpace = THREE.NoColorSpace;
+                clothNorm.wrapS = THREE.RepeatWrapping;
+                clothNorm.wrapT = THREE.RepeatWrapping;
+                clothingNormalsRef.current.set(partIdx, clothNorm);
+                mat.normalMap = clothNorm;
+              } catch { }
+            }
+
+            if (isDecal) {
+              applyMaterialAlpha(mat, clothMesh, clothTex, showTextures, true);
+            }
+
             clothingGroup.add(clothMesh);
 
             clothVerts += part.positions.length / 3;
@@ -701,7 +806,7 @@ export const PedViewport: React.FC<PedViewportProps> = ({
               yddPath: lydd,
               ytdPath: lytd,
             });
-            return response;
+            return { slot: layer.slot, response };
           } catch (err) {
             console.warn('[PedViewport] Failed to load layered mesh:', lydd, err);
             return null;
@@ -714,8 +819,11 @@ export const PedViewport: React.FC<PedViewportProps> = ({
       const textureLoader = new THREE.TextureLoader();
       let meshIdx = 0;
 
-      for (const response of results) {
+      for (const entry of results) {
+        if (!entry) continue;
+        const { slot: layerSlot, response } = entry;
         if (!response || response.status !== 'ok' || !response.parts) continue;
+        const isDecal = layerSlot === 'decals';
         for (const part of response.parts) {
           const geo = new THREE.BufferGeometry();
           geo.setAttribute('position', new THREE.Float32BufferAttribute(part.positions, 3));
@@ -729,32 +837,13 @@ export const PedViewport: React.FC<PedViewportProps> = ({
           if (!geo.getAttribute('normal')) geo.computeVertexNormals();
 
           let clothTex: THREE.Texture | null = null;
-          if (part.textureDataUrl) {
-            try {
-              clothTex = textureLoader.load(part.textureDataUrl);
-              clothTex.colorSpace = THREE.SRGBColorSpace;
-              clothTex.wrapS = THREE.RepeatWrapping;
-              clothTex.wrapT = THREE.RepeatWrapping;
-              extraTexturesRef.current.set(meshIdx, clothTex);
-            } catch { }
-          }
-
           let clothNorm: THREE.Texture | null = null;
-          if (part.normalDataUrl) {
-            try {
-              clothNorm = textureLoader.load(part.normalDataUrl);
-              clothNorm.colorSpace = THREE.NoColorSpace;
-              clothNorm.wrapS = THREE.RepeatWrapping;
-              clothNorm.wrapT = THREE.RepeatWrapping;
-              extraNormalsRef.current.set(meshIdx, clothNorm);
-            } catch { }
-          }
 
           const mat = new THREE.MeshStandardMaterial({
-            map: showTextures ? clothTex : null,
-            normalMap: clothNorm,
+            map: null,
+            normalMap: null,
             normalScale: new THREE.Vector2(0.85, -0.85),
-            color: showTextures && clothTex ? 0xffffff : 0x6366f1,
+            color: 0x6366f1,
             roughness: 0.92,
             metalness: 0.0,
             wireframe: isWireframe,
@@ -762,8 +851,42 @@ export const PedViewport: React.FC<PedViewportProps> = ({
           });
 
           const mesh = new THREE.Mesh(geo, mat);
-          mesh.castShadow = true;
+          mesh.userData.isDecal = isDecal;
+          mesh.castShadow = !isDecal;
           mesh.receiveShadow = true;
+
+          if (part.textureDataUrl) {
+            try {
+              clothTex = textureLoader.load(part.textureDataUrl, (loaded) => {
+                if (isCancelled || !isMountedRef.current) return;
+                applyMaterialAlpha(mat, mesh, loaded, displayRef.current.showTextures, isDecal);
+              });
+              clothTex.colorSpace = THREE.SRGBColorSpace;
+              clothTex.wrapS = THREE.RepeatWrapping;
+              clothTex.wrapT = THREE.RepeatWrapping;
+              extraTexturesRef.current.set(meshIdx, clothTex);
+              if (showTextures) {
+                mat.map = clothTex;
+                mat.color.set(0xffffff);
+              }
+            } catch { }
+          }
+
+          if (part.normalDataUrl) {
+            try {
+              clothNorm = textureLoader.load(part.normalDataUrl);
+              clothNorm.colorSpace = THREE.NoColorSpace;
+              clothNorm.wrapS = THREE.RepeatWrapping;
+              clothNorm.wrapT = THREE.RepeatWrapping;
+              extraNormalsRef.current.set(meshIdx, clothNorm);
+              mat.normalMap = clothNorm;
+            } catch { }
+          }
+
+          if (isDecal) {
+            applyMaterialAlpha(mat, mesh, clothTex, showTextures, true);
+          }
+
           extraGroup.add(mesh);
           meshIdx++;
         }
@@ -812,9 +935,10 @@ export const PedViewport: React.FC<PedViewportProps> = ({
     });
 
     clothingGroupRef.current.children.forEach((child, idx) => {
-      const mat = (child as THREE.Mesh).material as THREE.MeshStandardMaterial;
+      const mesh = child as THREE.Mesh;
+      const mat = mesh.material as THREE.MeshStandardMaterial;
       if (mat) {
-        const clothTex = clothingTexturesRef.current.get(idx);
+        const clothTex = clothingTexturesRef.current.get(idx) ?? null;
         if (showTextures && clothTex) {
           mat.map = clothTex;
           mat.color.set(0xffffff);
@@ -822,14 +946,15 @@ export const PedViewport: React.FC<PedViewportProps> = ({
           mat.map = null;
           mat.color.set(0x3b82f6);
         }
-        mat.needsUpdate = true;
+        applyMaterialAlpha(mat, mesh, clothTex, showTextures, Boolean(mesh.userData.isDecal));
       }
     });
 
     extraGroupRef.current.children.forEach((child, idx) => {
-      const mat = (child as THREE.Mesh).material as THREE.MeshStandardMaterial;
+      const mesh = child as THREE.Mesh;
+      const mat = mesh.material as THREE.MeshStandardMaterial;
       if (mat) {
-        const clothTex = extraTexturesRef.current.get(idx);
+        const clothTex = extraTexturesRef.current.get(idx) ?? null;
         if (showTextures && clothTex) {
           mat.map = clothTex;
           mat.color.set(0xffffff);
@@ -837,7 +962,7 @@ export const PedViewport: React.FC<PedViewportProps> = ({
           mat.map = null;
           mat.color.set(0x6366f1);
         }
-        mat.needsUpdate = true;
+        applyMaterialAlpha(mat, mesh, clothTex, showTextures, Boolean(mesh.userData.isDecal));
       }
     });
   }, [showTextures, selectedGender]);
@@ -847,12 +972,13 @@ export const PedViewport: React.FC<PedViewportProps> = ({
   useEffect(() => {
     const applyMap = (tex: THREE.Texture | null) => {
       clothingGroupRef.current.children.forEach((child, idx) => {
-        const mat = (child as THREE.Mesh).material as THREE.MeshStandardMaterial;
+        const mesh = child as THREE.Mesh;
+        const mat = mesh.material as THREE.MeshStandardMaterial;
         if (!mat) return;
         const map = tex ?? (displayRef.current.showTextures ? clothingTexturesRef.current.get(idx) ?? null : null);
         mat.map = map;
         mat.color.set(map ? 0xffffff : 0x3b82f6);
-        mat.needsUpdate = true;
+        applyMaterialAlpha(mat, mesh, map, Boolean(map), Boolean(mesh.userData.isDecal));
       });
     };
     if (!clothingTextureOverride) {
