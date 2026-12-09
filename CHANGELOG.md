@@ -4,6 +4,18 @@ All notable changes to WardrobeV are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- A progress indicator under the texture list while images are being imported, with the file name
+  and, for several files, a count and progress bar.
+
+### Changed
+
+- **Much faster image import.** Importing a 2048 px image as BC7 took about a minute and now takes
+  under a second, with better image quality. BC3 and BC1 are faster too.
+
 ## [0.2.1] - 2026-12-09
 
 ### Added
@@ -92,6 +104,7 @@ All notable changes to WardrobeV are listed here. The format follows
 
 - First release.
 
+[Unreleased]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.1...HEAD
 [0.2.1]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Project-Irisyle/WardrobeV/releases/tag/v0.1.0
