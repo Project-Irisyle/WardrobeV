@@ -20,6 +20,7 @@
 - **Project-First Workspace (`.wvproj`)**: Organize each clothing pack in a single unified folder (`Cache/`, `Exports/`, and `<project>.wvproj`) with OS file association (double-click `.wvproj` to open directly in WardrobeV) and built-in **Git version control** (initialize, commit, view history, and restore snapshots).
 - **Flexible Importing**: Import an entire folder, bulk-import an existing **FiveM resource** (`File → Import FiveM Resource...`, ingesting drawables, textures, first-person alternates, and tattoos), or add individual Male (`mp_m_freemode_01`) and Female (`mp_f_freemode_01`) `.ydd` drawables. Matching `.ytd` textures and first-person models (`*_1.ydd`) in the same folder are automatically paired.
 - **Full Slot Coverage**: Supports all **12 ped components** and all **13 prop anchors** (`p_head` through `p_ph_r_hand`).
+- **Slot Management**: Drag drawables up or down within a component to reorder them (the export follows the list), duplicate a drawable to a new slot at the end of its component, and add **dummy slots**: invisible placeholder drawables or textures that keep a slot number or texture letter taken, so the ones after them keep their numbers.
 - **Detailed Inspector**:
   - Custom labels (for your own organization), component/prop slot, ped gender, slot index, and normal (`_u` / `_uni`) vs. skin (`_r` / `_whi`) body type.
   - Add, remove, and reorder textures (order automatically assigns letters `a`–`z`).
@@ -43,6 +44,7 @@
 ### Interactive 3D Ped Preview
 - Preview your clothing on real GTA V Male and Female freemode peds with orbit, pan, zoom, camera presets (`Front`, `Side`, `Back`, `Focus`), turntable rotation, wireframe/clay toggles, and multi-texture switching.
 - Pop the 3D viewport out into a **separate window** (`F11`) for multi-monitor setups.
+- Layer drawables from other slots with the **Multi-Drawable Preview**; each layer can show its own live `.psd` / `.pdn` / image preview file.
 
 ### Multi-Platform Export
 - **FiveM**: Generates `fxmanifest.lua`, per-ped shop `.meta`, binary `.ymt`, organized `stream/[male|female]/<component>/` assets, first-person alternates (`PED_FIRST_PERSON_ALTERNATE_DATA`), and tattoo overlays (`PED_OVERLAY_FILE`, `TATTOO_SHOP_DLC_FILE`).
@@ -80,5 +82,7 @@
 ## Contributing & License
 
 Want to build WardrobeV from source, explore the architecture, or help improve it? See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+The placeholder drawable and texture used for dummy slots come from [grzyClothTool](https://github.com/grzybeek/grzyClothTool) (GPL-3.0).
 
 WardrobeV is open-source under the **GNU General Public License v3.0** ([LICENSE](LICENSE)). While the license permits forking, **we strongly prefer that you submit Pull Requests back to WardrobeV rather than releasing a standalone fork as its own separate tool**—keeping improvements in one place benefits the entire community.
