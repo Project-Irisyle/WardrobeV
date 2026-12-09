@@ -518,7 +518,7 @@ pub struct ExportResult {
     pub warnings: Vec<String>,
 }
 
-/// Saved project file (.wvproj, backward-compatible with .ocproj).
+/// Saved WardrobeV project file (`.wvproj`).
 /// `settings` holds UI-owned options (pack name, format, versioning, ...).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Project {

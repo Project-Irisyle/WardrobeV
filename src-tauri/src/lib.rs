@@ -142,19 +142,18 @@ fn pick_project_file(save: bool, default_name: Option<String>) -> Option<String>
             .save_file()
     } else {
         rfd::FileDialog::new()
-            .add_filter("WardrobeV project", &["wvproj", "ocproj"])
+            .add_filter("WardrobeV project", &["wvproj"])
             .set_title("Open project")
             .pick_file()
     };
     picked.map(|p| p.to_string_lossy().to_string())
 }
 
-/// If WardrobeV was launched by double-clicking a `.wvproj` / `.ocproj` file, return its path.
+/// If WardrobeV was launched by double-clicking a `.wvproj` file, return its path.
 #[tauri::command]
 fn get_launch_file() -> Option<String> {
     std::env::args().skip(1).find(|arg| {
-        let lower = arg.to_ascii_lowercase();
-        (lower.ends_with(".wvproj") || lower.ends_with(".ocproj")) && Path::new(arg).is_file()
+        arg.to_ascii_lowercase().ends_with(".wvproj") && Path::new(arg).is_file()
     })
 }
 
