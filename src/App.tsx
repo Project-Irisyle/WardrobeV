@@ -216,7 +216,9 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
   const confirmDiscard = async () =>
     !isDirty || askConfirm('Unsaved Changes', 'You have unsaved changes. Discard them?', { confirmLabel: 'Discard', danger: true });
 
-  // Guard native window close when there are unsaved changes.
+  // Guard native window close when there are unsaved changes. While this listener exists Tauri
+  // leaves closing to it: the wrapper destroys the window unless preventDefault() is called,
+  // which needs the core:window:allow-destroy permission (capabilities/default.json).
   const dirtyRef = useRef(isDirty);
   dirtyRef.current = isDirty;
   useEffect(() => {
@@ -232,7 +234,9 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
         });
         if (ok) {
           dirtyRef.current = false;
-          getCurrentWindow().close();
+          getCurrentWindow()
+            .destroy()
+            .catch((err) => addLog(`Could not close the window: ${String(err)}`, 'error'));
         }
       })
       .then((fn) => {

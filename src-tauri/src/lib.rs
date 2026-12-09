@@ -864,6 +864,14 @@ async fn close_popout_viewport(app: tauri::AppHandle) -> Result<(), String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        // Closing the main window also closes the 3D pop-out, so the app does not keep running.
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                if let Some(popout) = window.app_handle().get_webview_window("ped-viewport") {
+                    let _ = popout.destroy();
+                }
+            }
+        })
         .setup(|app| {
             if let Ok(dir) = app.path().resource_dir() {
                 bridge::set_resource_dir(dir);
