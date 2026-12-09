@@ -706,18 +706,25 @@ async fn open_popout_viewport(app: tauri::AppHandle) -> Result<(), String> {
         return Ok(());
     }
 
-    tauri::WebviewWindowBuilder::new(
+    let mut builder = tauri::WebviewWindowBuilder::new(
         &app,
         "ped-viewport",
         tauri::WebviewUrl::App("index.html?mode=viewport".into()),
-    )
-    .title("WardrobeV - 3D Ped Viewport")
-    .inner_size(680.0, 840.0)
-    .min_inner_size(420.0, 560.0)
-    .decorations(true)
-    .resizable(true)
-    .build()
-    .map_err(|e| e.to_string())?;
+    );
+    // A tool window of the main window: no taskbar button of its own, and it stays above
+    // and minimises with the main window.
+    if let Some(main) = app.get_webview_window("main") {
+        builder = builder.parent(&main).map_err(|e| e.to_string())?;
+    }
+    builder
+        .skip_taskbar(true)
+        .title("WardrobeV - 3D Ped Viewport")
+        .inner_size(680.0, 840.0)
+        .min_inner_size(420.0, 560.0)
+        .decorations(true)
+        .resizable(true)
+        .build()
+        .map_err(|e| e.to_string())?;
 
     Ok(())
 }
