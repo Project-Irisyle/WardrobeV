@@ -6,12 +6,13 @@ All notable changes to WardrobeV are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-09
+
 ### Added
 
 - **Undo and redo** (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z, and the new **Edit** menu) for changes to
   drawables, textures and tattoos, up to 100 steps. Undoing back to the saved state clears the
   unsaved-changes mark. Text fields keep their own undo while you type in them.
-
 - Type **wv** in Windows Search to find WardrobeV: the installer adds a Start menu shortcut named
   *WV*, and Win+R → `wv` starts it too. Existing installs get these with their next update.
 
@@ -161,7 +162,8 @@ All notable changes to WardrobeV are listed here. The format follows
 
 - First release.
 
-[Unreleased]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.4...HEAD
+[Unreleased]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.5...HEAD
+[0.2.5]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.4...v0.2.5
 [0.2.4]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.1...v0.2.2
