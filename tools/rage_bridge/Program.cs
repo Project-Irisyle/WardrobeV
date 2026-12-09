@@ -35,6 +35,12 @@ public class MeshPart
 
     [JsonPropertyName("textureDataUrl")]
     public string? TextureDataUrl { get; set; }
+
+    [JsonPropertyName("normalDataUrl")]
+    public string? NormalDataUrl { get; set; }
+
+    [JsonPropertyName("specularDataUrl")]
+    public string? SpecularDataUrl { get; set; }
 }
 
 public class BridgeResponse
@@ -202,7 +208,7 @@ public class Program
         string cacheDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WardrobeV", "cache", gender);
         Directory.CreateDirectory(cacheDir);
 
-        string cacheFile = Path.Combine(cacheDir, "base_ped.json");
+        string cacheFile = Path.Combine(cacheDir, "base_ped_v2.json");
         string stamp = Directory.Exists(basePedDir) ? DirectoryStamp(basePedDir) : "";
         if (File.Exists(cacheFile))
         {
@@ -264,7 +270,7 @@ public class Program
                 }
             }
 
-            var part = ExtractMeshFromYdd(File.ReadAllBytes(yddPath), yddName, partType, texturePath, textureDataUrl);
+            var part = ExtractMeshFromYdd(File.ReadAllBytes(yddPath), yddName, partType, texturePath, textureDataUrl, cacheDir, yddPath, matchingYtds.Length > 0 ? matchingYtds[0] : null);
             if (part != null)
             {
                 resp.Parts.Add(part);
@@ -312,7 +318,7 @@ public class Program
             }
         }
 
-        var part = ExtractMeshFromYdd(File.ReadAllBytes(yddPath), fileNameNoExt, "clothing", texturePath, textureDataUrl);
+        var part = ExtractMeshFromYdd(File.ReadAllBytes(yddPath), fileNameNoExt, "clothing", texturePath, textureDataUrl, cacheDir, yddPath, ytdPath);
         if (part == null)
         {
             return new BridgeResponse { Status = "error", Error = "Failed to extract geometry from YDD" };
@@ -401,20 +407,143 @@ public class Program
         }
     }
 
-    private static MeshPart? ExtractMeshFromYdd(byte[] data, string name, string partType, string? texturePath, string? textureDataUrl)
+    private static string? EncodeRgbaCached(string cacheDir, string keySource, string tag, Func<TextureTools.Rgba?> decodeFn)
+    {
+        try
+        {
+            var fi = File.Exists(keySource) ? new FileInfo(keySource) : null;
+            string key = $"{keySource.ToLowerInvariant()}|{tag}|{fi?.Length ?? 0}|{fi?.LastWriteTimeUtc.Ticks ?? 0}";
+            byte[] hash = System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(key));
+            string shortHash = Convert.ToHexString(hash, 0, 8).ToLowerInvariant();
+            string outPng = Path.Combine(cacheDir, $"{tag}_{shortHash}.png");
+
+            if (File.Exists(outPng) && new FileInfo(outPng).Length > 0)
+            {
+                return "data:image/png;base64," + Convert.ToBase64String(File.ReadAllBytes(outPng));
+            }
+            var rgba = decodeFn();
+            if (rgba == null) return null;
+            using (var stream = File.Create(outPng))
+            {
+                new ImageWriter().WritePng(rgba.Pixels, rgba.Width, rgba.Height, ColorComponents.RedGreenBlueAlpha, stream);
+            }
+            return "data:image/png;base64," + Convert.ToBase64String(File.ReadAllBytes(outPng));
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static (float x, float y, float z, bool valid) ReadVec3(byte[] vbytes, int off, VertexComponentType type)
+    {
+        switch (type)
+        {
+            case VertexComponentType.Float3:
+            case VertexComponentType.Float4:
+                return (
+                    BitConverter.ToSingle(vbytes, off),
+                    BitConverter.ToSingle(vbytes, off + 4),
+                    BitConverter.ToSingle(vbytes, off + 8),
+                    true
+                );
+            case VertexComponentType.Half4:
+                return (
+                    (float)BitConverter.UInt16BitsToHalf(BitConverter.ToUInt16(vbytes, off)),
+                    (float)BitConverter.UInt16BitsToHalf(BitConverter.ToUInt16(vbytes, off + 2)),
+                    (float)BitConverter.UInt16BitsToHalf(BitConverter.ToUInt16(vbytes, off + 4)),
+                    true
+                );
+            case VertexComponentType.RGBA8SNorm:
+                return (
+                    (sbyte)vbytes[off] / 127f,
+                    (sbyte)vbytes[off + 1] / 127f,
+                    (sbyte)vbytes[off + 2] / 127f,
+                    true
+                );
+            case VertexComponentType.Colour:
+            case VertexComponentType.UByte4:
+                return (
+                    vbytes[off] / 127.5f - 1f,
+                    vbytes[off + 1] / 127.5f - 1f,
+                    vbytes[off + 2] / 127.5f - 1f,
+                    true
+                );
+            default:
+                return (0f, 0f, 1f, false);
+        }
+    }
+
+    private static MeshPart? ExtractMeshFromYdd(
+        byte[] data,
+        string name,
+        string partType,
+        string? texturePath,
+        string? textureDataUrl,
+        string cacheDir,
+        string yddSourcePath,
+        string? ytdSourcePath)
     {
         var ydd = new YddFile();
         ydd.Load(data);
         if (ydd.Drawables == null || ydd.Drawables.Length == 0) return null;
 
         var d = ydd.Drawables[0];
-        var models = d.DrawableModels?.High ?? d.AllModels;
+        var models = (d.DrawableModels?.High is { Length: > 0 } high) ? high
+            : (d.DrawableModels?.Med is { Length: > 0 } med) ? med
+            : d.AllModels;
         if (models == null || models.Length == 0) return null;
+
+        // Extract embedded normal/specular (and fallback diffuse) maps from the YDD's ShaderGroup TextureDictionary.
+        var embeddedItems = d.ShaderGroup?.TextureDictionary?.Textures?.data_items;
+        Texture[]? ytdItems = null;
+        if (!string.IsNullOrEmpty(ytdSourcePath) && File.Exists(ytdSourcePath))
+        {
+            try
+            {
+                var ytd = new YtdFile();
+                ytd.Load(File.ReadAllBytes(ytdSourcePath));
+                ytdItems = ytd.TextureDict?.Textures?.data_items;
+            }
+            catch { }
+        }
+
+        if (string.IsNullOrEmpty(textureDataUrl) && embeddedItems != null)
+        {
+            var embDiff = TextureTools.SelectDiffuse(embeddedItems);
+            if (embDiff != null)
+                textureDataUrl = EncodeRgbaCached(cacheDir, yddSourcePath, $"emb_diff_{embDiff.Name}", () => TextureTools.Decode(embDiff));
+        }
+
+        string? normalDataUrl = null;
+        var embNorm = TextureTools.SelectShaderTexture(d.ShaderGroup, ShaderParamNames.BumpSampler, null)
+            ?? TextureTools.SelectNormal(embeddedItems);
+        var normTex = embNorm
+            ?? TextureTools.SelectShaderTexture(d.ShaderGroup, ShaderParamNames.BumpSampler, ytdItems)
+            ?? TextureTools.SelectNormal(ytdItems);
+        if (normTex != null)
+        {
+            var src = embNorm != null ? yddSourcePath : (ytdSourcePath ?? yddSourcePath);
+            normalDataUrl = EncodeRgbaCached(cacheDir, src, $"norm_{normTex.Name}", () => TextureTools.DecodeNormalMap(normTex));
+        }
+
+        string? specularDataUrl = null;
+        var embSpec = TextureTools.SelectShaderTexture(d.ShaderGroup, ShaderParamNames.SpecSampler, null)
+            ?? TextureTools.SelectSpecular(embeddedItems);
+        var specTex = embSpec
+            ?? TextureTools.SelectShaderTexture(d.ShaderGroup, ShaderParamNames.SpecSampler, ytdItems)
+            ?? TextureTools.SelectSpecular(ytdItems);
+        if (specTex != null)
+        {
+            var src = embSpec != null ? yddSourcePath : (ytdSourcePath ?? yddSourcePath);
+            specularDataUrl = EncodeRgbaCached(cacheDir, src, $"spec_{specTex.Name}", () => TextureTools.Decode(specTex));
+        }
 
         var positions = new List<float>();
         var normals = new List<float>();
         var uvs = new List<float>();
         var indices = new List<int>();
+        bool hasAnyValidNormal = false;
 
         int vertexBase = 0;
 
@@ -431,13 +560,23 @@ public class Program
 
                 int posOffset = decl.GetComponentOffset((int)VertexSemantics.Position);
                 if (posOffset < 0) continue;
+                var posType = decl.GetComponentType((int)VertexSemantics.Position);
+
                 int normOffset = -1;
+                var normType = VertexComponentType.Nothing;
                 if (((decl.Flags >> (int)VertexSemantics.Normal) & 1) == 1)
+                {
                     normOffset = decl.GetComponentOffset((int)VertexSemantics.Normal);
+                    normType = decl.GetComponentType((int)VertexSemantics.Normal);
+                }
 
                 int uvOffset = -1;
+                var uvType = VertexComponentType.Nothing;
                 if (((decl.Flags >> (int)VertexSemantics.TexCoord0) & 1) == 1)
+                {
                     uvOffset = decl.GetComponentOffset((int)VertexSemantics.TexCoord0);
+                    uvType = decl.GetComponentType((int)VertexSemantics.TexCoord0);
+                }
 
                 int stride = vb.VertexStride;
                 byte[] vbytes = g.VertexData.VertexBytes;
@@ -446,9 +585,7 @@ public class Program
                 for (int i = 0; i < vcount; i++)
                 {
                     int baseOff = i * stride;
-                    float gx = BitConverter.ToSingle(vbytes, baseOff + posOffset);
-                    float gy = BitConverter.ToSingle(vbytes, baseOff + posOffset + 4);
-                    float gz = BitConverter.ToSingle(vbytes, baseOff + posOffset + 8);
+                    var (gx, gy, gz, _) = ReadVec3(vbytes, baseOff + posOffset, posType);
 
                     // GTA coords (X right, Y fwd, Z up) -> Three.js (X right, Y up, Z -fwd)
                     positions.Add(gx);
@@ -457,12 +594,20 @@ public class Program
 
                     if (normOffset >= 0)
                     {
-                        float gnx = BitConverter.ToSingle(vbytes, baseOff + normOffset);
-                        float gny = BitConverter.ToSingle(vbytes, baseOff + normOffset + 4);
-                        float gnz = BitConverter.ToSingle(vbytes, baseOff + normOffset + 8);
-                        normals.Add(gnx);
-                        normals.Add(gnz);
-                        normals.Add(-gny);
+                        var (gnx, gny, gnz, ok) = ReadVec3(vbytes, baseOff + normOffset, normType);
+                        float tx = gnx, ty = gnz, tz = -gny;
+                        float len = MathF.Sqrt(tx * tx + ty * ty + tz * tz);
+                        if (ok && float.IsFinite(len) && len > 1e-5f)
+                        {
+                            hasAnyValidNormal = true;
+                            normals.Add(tx / len);
+                            normals.Add(ty / len);
+                            normals.Add(tz / len);
+                        }
+                        else
+                        {
+                            normals.Add(0f); normals.Add(1f); normals.Add(0f);
+                        }
                     }
                     else
                     {
@@ -471,7 +616,6 @@ public class Program
 
                     if (uvOffset >= 0)
                     {
-                        var uvType = decl.GetComponentType((int)VertexSemantics.TexCoord0);
                         if (uvType == VertexComponentType.Float2)
                         {
                             float u = BitConverter.ToSingle(vbytes, baseOff + uvOffset);
@@ -516,11 +660,13 @@ public class Program
             Name = name,
             PartType = partType,
             Positions = positions.ToArray(),
-            Normals = normals.ToArray(),
+            Normals = hasAnyValidNormal ? normals.ToArray() : Array.Empty<float>(),
             Uvs = uvs.ToArray(),
             Indices = indices.ToArray(),
             TexturePath = texturePath,
-            TextureDataUrl = textureDataUrl
+            TextureDataUrl = textureDataUrl,
+            NormalDataUrl = normalDataUrl,
+            SpecularDataUrl = specularDataUrl
         };
     }
 }

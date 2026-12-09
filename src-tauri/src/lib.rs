@@ -618,6 +618,10 @@ pub struct MeshPart {
     pub texture_path: Option<String>,
     #[serde(rename = "textureDataUrl")]
     pub texture_data_url: Option<String>,
+    #[serde(rename = "normalDataUrl")]
+    pub normal_data_url: Option<String>,
+    #[serde(rename = "specularDataUrl")]
+    pub specular_data_url: Option<String>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]

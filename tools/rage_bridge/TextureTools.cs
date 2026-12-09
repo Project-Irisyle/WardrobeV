@@ -262,11 +262,116 @@ public static class TextureTools
 
         tex ??= items.FirstOrDefault(t =>
             !(t.Name?.Contains("normal", StringComparison.OrdinalIgnoreCase) ?? false) &&
+            !(t.Name?.Contains("_nrm", StringComparison.OrdinalIgnoreCase) ?? false) &&
+            !(t.Name?.Contains("norm", StringComparison.OrdinalIgnoreCase) ?? false) &&
             !(t.Name?.Contains("bump", StringComparison.OrdinalIgnoreCase) ?? false) &&
             !(t.Name?.Contains("spec", StringComparison.OrdinalIgnoreCase) ?? false) &&
-            !(t.Name?.Contains("palette", StringComparison.OrdinalIgnoreCase) ?? false));
+            !(t.Name?.Contains("palette", StringComparison.OrdinalIgnoreCase) ?? false) &&
+            t.Format != TextureFormat.D3DFMT_ATI2);
 
         return tex ?? items.OrderByDescending(t => t.Width * t.Height).FirstOrDefault();
+    }
+
+    /// <summary>Pick the normal/bump map texture from a dictionary (supports BC5/ATI2 and named normal maps).</summary>
+    public static Texture? SelectNormal(Texture[]? items)
+    {
+        if (items == null || items.Length == 0) return null;
+        var tex = items.FirstOrDefault(t =>
+            (t.Name?.Contains("normal", StringComparison.OrdinalIgnoreCase) ?? false) ||
+            (t.Name?.Contains("norm", StringComparison.OrdinalIgnoreCase) ?? false) ||
+            (t.Name?.Contains("nrm", StringComparison.OrdinalIgnoreCase) ?? false) ||
+            (t.Name?.Contains("bump", StringComparison.OrdinalIgnoreCase) ?? false) ||
+            (t.Name?.EndsWith("_n", StringComparison.OrdinalIgnoreCase) ?? false) ||
+            (t.Name?.EndsWith("_nm", StringComparison.OrdinalIgnoreCase) ?? false));
+        tex ??= items.FirstOrDefault(t => t.Format == TextureFormat.D3DFMT_ATI2);
+        return tex;
+    }
+
+    /// <summary>Look up a texture bound to a specific shader sampler (e.g. BumpSampler) on a Drawable's ShaderGroup.</summary>
+    public static Texture? SelectShaderTexture(ShaderGroup? sg, ShaderParamNames paramName, Texture[]? fallbackYtd)
+    {
+        var shaders = sg?.Shaders?.data_items;
+        if (shaders == null) return null;
+        var embDict = sg?.TextureDictionary;
+        foreach (var shader in shaders)
+        {
+            var plist = shader?.ParametersList;
+            var sparams = plist?.Parameters;
+            var hashes = plist?.Hashes;
+            if (sparams == null || hashes == null) continue;
+            int count = Math.Min(sparams.Length, hashes.Length);
+            for (int i = 0; i < count; i++)
+            {
+                if ((ShaderParamNames)hashes[i] != paramName) continue;
+                var sp = sparams[i];
+                if (sp.Data is Texture fullTex && fullTex.Data != null) return fullTex;
+                if (sp.Data is TextureBase tb)
+                {
+                    var emb = embDict?.Lookup(tb.NameHash);
+                    if (emb != null) return emb;
+                    if (fallbackYtd != null)
+                    {
+                        var ext = fallbackYtd.FirstOrDefault(t => t.NameHash == tb.NameHash || string.Equals(t.Name, tb.Name, StringComparison.OrdinalIgnoreCase));
+                        if (ext != null) return ext;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /// <summary>Pick the specular/roughness map texture from a dictionary.</summary>
+    public static Texture? SelectSpecular(Texture[]? items)
+    {
+        if (items == null || items.Length == 0) return null;
+        return items.FirstOrDefault(t =>
+            (t.Name?.Contains("spec", StringComparison.OrdinalIgnoreCase) ?? false) ||
+            (t.Name?.EndsWith("_s", StringComparison.OrdinalIgnoreCase) ?? false));
+    }
+
+    /// <summary>
+    /// Decode a GTA V normal map to a 3-channel tangent-space RGB PNG-ready buffer.
+    /// Reconstructs the Blue (Z) channel for 2-channel BC5/ATI2 normal maps so Three.js
+    /// renders accurate bump/normal shading instead of inverted/flat normals.
+    /// </summary>
+    public static Rgba? DecodeNormalMap(Texture tex)
+    {
+        var img = Decode(tex);
+        if (img == null) return null;
+
+        // Detect 2-channel RG normal maps (BC5/ATI2 always decodes with B == 0).
+        bool reconstructZ = tex.Format == TextureFormat.D3DFMT_ATI2;
+        if (!reconstructZ)
+        {
+            int samples = Math.Min(256, img.Width * img.Height);
+            int step = Math.Max(1, (img.Width * img.Height) / Math.Max(1, samples));
+            int zeroB = 0;
+            for (int i = 0; i < samples; i++)
+            {
+                if (img.Pixels[(i * step) * 4 + 2] <= 2) zeroB++;
+            }
+            if (zeroB > samples * 0.9) reconstructZ = true;
+        }
+
+        if (reconstructZ)
+        {
+            var px = img.Pixels;
+            for (int i = 0; i < px.Length; i += 4)
+            {
+                float nx = (px[i] / 255f) * 2f - 1f;
+                float ny = (px[i + 1] / 255f) * 2f - 1f;
+                float nz = MathF.Sqrt(MathF.Max(0f, 1f - nx * nx - ny * ny));
+                px[i + 2] = (byte)Math.Clamp((nz * 0.5f + 0.5f) * 255f + 0.5f, 0f, 255f);
+                px[i + 3] = 255;
+            }
+        }
+        else
+        {
+            var px = img.Pixels;
+            for (int i = 3; i < px.Length; i += 4) px[i] = 255;
+        }
+
+        return img;
     }
 
     /// <summary>Decode the diffuse texture of a .ytd to a PNG file + data URL.</summary>

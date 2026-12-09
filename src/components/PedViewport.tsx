@@ -40,6 +40,8 @@ interface MeshPart {
   indices: number[];
   texturePath?: string | null;
   textureDataUrl?: string | null;
+  normalDataUrl?: string | null;
+  specularDataUrl?: string | null;
 }
 
 interface PedMeshResponse {
@@ -77,11 +79,13 @@ export const PedViewport: React.FC<PedViewportProps> = ({
   
   // Track base ped meshes by partType ('head', 'uppr', 'lowr', 'feet')
   const baseMeshesRef = useRef<Map<string, THREE.Mesh>>(new Map());
-  // Store textures for toggle
+  // Store textures for toggle (diffuse + normal maps)
   const baseTexturesRef = useRef<Map<string, THREE.Texture>>(new Map());
+  const baseNormalsRef = useRef<Map<string, THREE.Texture>>(new Map());
   // Group holding active clothing meshes
   const clothingGroupRef = useRef<THREE.Group>(new THREE.Group());
   const clothingTexturesRef = useRef<Map<number, THREE.Texture>>(new Map());
+  const clothingNormalsRef = useRef<Map<number, THREE.Texture>>(new Map());
 
   // Interaction State
   const [isRotating, setIsRotating] = useState(false);
@@ -155,6 +159,8 @@ export const PedViewport: React.FC<PedViewportProps> = ({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
 
     mount.replaceChildren(renderer.domElement);
     rendererRef.current = renderer;
@@ -172,16 +178,16 @@ export const PedViewport: React.FC<PedViewportProps> = ({
     shadowMesh.receiveShadow = true;
     scene.add(shadowMesh);
 
-    // 5. Studio Multi-Angle Lighting Rig (Full 360 front-and-back illumination)
-    const ambientLight = new THREE.AmbientLight(0xffffff, 1.2);
+    // 5. Balanced Studio PBR Lighting Rig (preserves normal-map folds and fabric depth)
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.42);
     scene.add(ambientLight);
 
-    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x555566, 1.0);
+    const hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x333340, 0.55);
     scene.add(hemiLight);
 
     // Front-Right Key Light
-    const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
-    keyLight.position.set(1.8, 2.5, 3.5);
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.85);
+    keyLight.position.set(2.2, 2.6, 3.2);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.width = 2048;
     keyLight.shadow.mapSize.height = 2048;
@@ -189,22 +195,17 @@ export const PedViewport: React.FC<PedViewportProps> = ({
     scene.add(keyLight);
 
     // Front-Left Fill Light
-    const fillLight = new THREE.DirectionalLight(0xffffff, 1.6);
-    fillLight.position.set(-1.8, 1.8, 3.0);
+    const fillLight = new THREE.DirectionalLight(0xe2e8f0, 0.9);
+    fillLight.position.set(-2.2, 1.6, 2.6);
     scene.add(fillLight);
 
-    // Direct Front Center Light (Face & Torso illumination)
-    const frontLight = new THREE.DirectionalLight(0xffffff, 1.4);
-    frontLight.position.set(0, 0.4, 3.2);
-    scene.add(frontLight);
-
     // Back-Top Rim Light (shoulders & silhouette)
-    const rimLight = new THREE.DirectionalLight(0xdbeafe, 1.2);
-    rimLight.position.set(0, 2.5, -3.5);
+    const rimLight = new THREE.DirectionalLight(0xdbeafe, 1.05);
+    rimLight.position.set(0, 2.4, -3.5);
     scene.add(rimLight);
 
-    // Ground/Lower Bounce Light (feet, boots, and pants)
-    const groundBounce = new THREE.DirectionalLight(0xffffff, 1.0);
+    // Subtle Lower Bounce Light (feet, boots, and pants)
+    const groundBounce = new THREE.DirectionalLight(0xffffff, 0.35);
     groundBounce.position.set(0, -2.0, 2.5);
     scene.add(groundBounce);
 
@@ -310,10 +311,14 @@ export const PedViewport: React.FC<PedViewportProps> = ({
       baseMeshesRef.current.clear();
       baseTexturesRef.current.forEach((t) => t.dispose());
       baseTexturesRef.current.clear();
+      baseNormalsRef.current.forEach((t) => t.dispose());
+      baseNormalsRef.current.clear();
       clothingGroupRef.current.children.forEach((c) => disposeMesh(c as THREE.Mesh));
       clothingGroupRef.current.clear();
       clothingTexturesRef.current.forEach((t) => t.dispose());
       clothingTexturesRef.current.clear();
+      clothingNormalsRef.current.forEach((t) => t.dispose());
+      clothingNormalsRef.current.clear();
       renderer.dispose();
       mount.replaceChildren();
     };
@@ -334,6 +339,9 @@ export const PedViewport: React.FC<PedViewportProps> = ({
     } else if (slot === 'feet') {
       const feet = baseMeshesRef.current.get('feet');
       if (feet) feet.visible = false;
+    } else if (slot === 'head') {
+      const head = baseMeshesRef.current.get('head');
+      if (head) head.visible = false;
     }
   }, []);
 
@@ -366,6 +374,8 @@ export const PedViewport: React.FC<PedViewportProps> = ({
       baseMeshesRef.current.clear();
       baseTexturesRef.current.forEach((t) => t.dispose());
       baseTexturesRef.current.clear();
+      baseNormalsRef.current.forEach((t) => t.dispose());
+      baseNormalsRef.current.clear();
 
       let totalVerts = 0;
       let totalTris = 0;
@@ -375,11 +385,14 @@ export const PedViewport: React.FC<PedViewportProps> = ({
       response.parts.forEach((part) => {
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.Float32BufferAttribute(part.positions, 3));
-        geo.setAttribute('normal', new THREE.Float32BufferAttribute(part.normals, 3));
+        if (part.normals && part.normals.length === part.positions.length) {
+          geo.setAttribute('normal', new THREE.Float32BufferAttribute(part.normals, 3));
+        }
         if (part.uvs && part.uvs.length > 0) {
           geo.setAttribute('uv', new THREE.Float32BufferAttribute(part.uvs, 2));
         }
         geo.setIndex(part.indices);
+        if (!geo.getAttribute('normal')) geo.computeVertexNormals();
 
         let tex: THREE.Texture | null = null;
         if (part.textureDataUrl) {
@@ -392,11 +405,24 @@ export const PedViewport: React.FC<PedViewportProps> = ({
           } catch { }
         }
 
+        let normTex: THREE.Texture | null = null;
+        if (part.normalDataUrl) {
+          try {
+            normTex = textureLoader.load(part.normalDataUrl);
+            normTex.colorSpace = THREE.NoColorSpace;
+            normTex.wrapS = THREE.RepeatWrapping;
+            normTex.wrapT = THREE.RepeatWrapping;
+            baseNormalsRef.current.set(part.partType, normTex);
+          } catch { }
+        }
+
         const mat = new THREE.MeshStandardMaterial({
           map: showTextures ? tex : null,
+          normalMap: normTex,
+          normalScale: new THREE.Vector2(1, -1),
           color: showTextures && tex ? 0xffffff : (gender === 'female' ? 0xd1b49e : 0xbfa089),
-          roughness: 0.8,
-          metalness: 0.05,
+          roughness: 0.78,
+          metalness: 0.04,
           wireframe: isWireframe,
           side: THREE.DoubleSide,
         });
@@ -455,6 +481,8 @@ export const PedViewport: React.FC<PedViewportProps> = ({
     }
     clothingTexturesRef.current.forEach((t) => t.dispose());
     clothingTexturesRef.current.clear();
+    clothingNormalsRef.current.forEach((t) => t.dispose());
+    clothingNormalsRef.current.clear();
 
     updateBaseMeshVisibility(selectedSlot);
 
@@ -488,11 +516,14 @@ export const PedViewport: React.FC<PedViewportProps> = ({
           response.parts.forEach((part, partIdx) => {
             const geo = new THREE.BufferGeometry();
             geo.setAttribute('position', new THREE.Float32BufferAttribute(part.positions, 3));
-            geo.setAttribute('normal', new THREE.Float32BufferAttribute(part.normals, 3));
+            if (part.normals && part.normals.length === part.positions.length) {
+              geo.setAttribute('normal', new THREE.Float32BufferAttribute(part.normals, 3));
+            }
             if (part.uvs && part.uvs.length > 0) {
               geo.setAttribute('uv', new THREE.Float32BufferAttribute(part.uvs, 2));
             }
             geo.setIndex(part.indices);
+            if (!geo.getAttribute('normal')) geo.computeVertexNormals();
 
             let clothTex: THREE.Texture | null = null;
             if (part.textureDataUrl) {
@@ -505,11 +536,24 @@ export const PedViewport: React.FC<PedViewportProps> = ({
               } catch { }
             }
 
+            let clothNorm: THREE.Texture | null = null;
+            if (part.normalDataUrl) {
+              try {
+                clothNorm = textureLoader.load(part.normalDataUrl);
+                clothNorm.colorSpace = THREE.NoColorSpace;
+                clothNorm.wrapS = THREE.RepeatWrapping;
+                clothNorm.wrapT = THREE.RepeatWrapping;
+                clothingNormalsRef.current.set(partIdx, clothNorm);
+              } catch { }
+            }
+
             const mat = new THREE.MeshStandardMaterial({
               map: showTextures ? clothTex : null,
+              normalMap: clothNorm,
+              normalScale: new THREE.Vector2(1, -1),
               color: showTextures && clothTex ? 0xffffff : 0x3b82f6,
-              roughness: 0.75,
-              metalness: 0.05,
+              roughness: 0.72,
+              metalness: 0.04,
               wireframe: isWireframe,
               side: THREE.DoubleSide,
             });
