@@ -149,6 +149,29 @@ fn pick_project_file(save: bool, default_name: Option<String>) -> Option<String>
     picked.map(|p| p.to_string_lossy().to_string())
 }
 
+#[tauri::command]
+fn pick_grzy_project_file() -> Option<String> {
+    rfd::FileDialog::new()
+        .set_title("Select grzyClothTool Project File (autosave.json)")
+        .add_filter("grzyClothTool project", &["json"])
+        .pick_file()
+        .map(|p| p.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+async fn convert_grzy_project(
+    grzy_json_path: String,
+    new_root_dir: String,
+) -> Result<cloth::grzy_converter::GrzyConversionResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let res = cloth::grzy_converter::convert_grzy_project(Path::new(&grzy_json_path), Path::new(&new_root_dir))?;
+        save_project(res.path.clone(), res.project.clone())?;
+        Ok(res)
+    })
+    .await
+    .map_err(|e| format!("Conversion task failed: {}", e))?
+}
+
 /// If WardrobeV was launched by double-clicking a `.wvproj` file, return its path.
 #[tauri::command]
 fn get_launch_file() -> Option<String> {
@@ -654,6 +677,8 @@ pub fn run() {
             refresh_items,
             pick_files,
             pick_project_file,
+            pick_grzy_project_file,
+            convert_grzy_project,
             get_launch_file,
             create_project_workspace,
             add_drawables,

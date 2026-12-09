@@ -22,6 +22,7 @@ interface ProjectSetupModalProps {
   onClose: () => void;
   onCreate: (input: CreateProjectInput) => Promise<void>;
   onOpenProject: () => Promise<void>;
+  onConvertGrzyProject: () => Promise<void>;
   onOpenRecent: (path: string) => Promise<void>;
   onBrowseFolder: () => Promise<string | null>;
 }
@@ -37,6 +38,7 @@ export const ProjectSetupModal: React.FC<ProjectSetupModalProps> = ({
   onClose,
   onCreate,
   onOpenProject,
+  onConvertGrzyProject,
   onOpenRecent,
   onBrowseFolder,
 }) => {
@@ -228,10 +230,18 @@ export const ProjectSetupModal: React.FC<ProjectSetupModalProps> = ({
             <button
               type="button"
               onClick={onOpenProject}
-              className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded bg-[#2b2b30] hover:bg-[#38383f] text-white border border-[#3f3f46] text-[11px] font-medium mb-3"
+              className="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded bg-[#2b2b30] hover:bg-[#38383f] text-white border border-[#3f3f46] text-[11px] font-medium mb-2"
             >
               <FolderOpen className="w-3.5 h-3.5 text-[#60a5fa]" />
               Open .wvproj File...
+            </button>
+            <button
+              type="button"
+              onClick={onConvertGrzyProject}
+              className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded bg-[#222226] hover:bg-[#2c2c32] text-[#d4d4d8] border border-[#333338] text-[11px] mb-3"
+              title="Convert a grzyClothTool autosave.json into a WardrobeV .wvproj workspace"
+            >
+              Convert grzyClothTool...
             </button>
 
             <div className="text-[10px] font-semibold text-[#71717a] uppercase tracking-wider mb-1.5 flex items-center gap-1">

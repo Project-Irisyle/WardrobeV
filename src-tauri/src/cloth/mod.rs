@@ -2,6 +2,7 @@ pub mod bridge;
 pub mod exporter;
 pub mod game_extractor;
 pub mod git;
+pub mod grzy_converter;
 pub mod joaat;
 pub mod optimizer;
 pub mod reindexer;

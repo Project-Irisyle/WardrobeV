@@ -23,6 +23,7 @@ interface MenuBarProps {
   tattooCount: number;
   onNewProject: () => void;
   onOpenProject: () => void;
+  onConvertGrzyProject: () => void;
   onSaveProject: () => void;
   onSaveProjectAs: () => void;
   onOpenFolder: () => void;
@@ -60,6 +61,7 @@ export const MenuBar: React.FC<MenuBarProps> = (p) => {
       items: [
         { label: 'New Project', onClick: p.onNewProject },
         { label: 'Open Project...', shortcut: 'Ctrl+Shift+O', onClick: p.onOpenProject },
+        { label: 'Convert grzyClothTool Project...', onClick: p.onConvertGrzyProject },
         { label: 'Save Project', shortcut: 'Ctrl+S', onClick: p.onSaveProject },
         { label: 'Save Project As...', shortcut: 'Ctrl+Shift+S', onClick: p.onSaveProjectAs },
         'separator',

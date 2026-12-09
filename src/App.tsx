@@ -542,6 +542,41 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     }
   };
 
+  const handleConvertGrzyProject = async () => {
+    if (!(await confirmDiscard())) return;
+    try {
+      const grzyJsonPath = await tauriInvoke<string | null>('pick_grzy_project_file');
+      if (!grzyJsonPath) return;
+      const ok = await askConfirm(
+        'Convert grzyClothTool Project',
+        'Choose a destination folder for the new WardrobeV project workspace (Cache/, Exports/, and .wvproj).',
+        { confirmLabel: 'Choose Project Folder...' }
+      );
+      if (!ok) return;
+      const newRootDir = await handleBrowseFolder();
+      if (!newRootDir) return;
+      const res = await withBusy('Converting grzyClothTool project...', () =>
+        tauriInvoke<{
+          path: string;
+          project: Project;
+          skipped_reserved: number;
+          missing_files: number;
+          warnings: string[];
+        }>('convert_grzy_project', { grzyJsonPath, newRootDir })
+      );
+      resetProject(res.project, res.path);
+      setIsProjectModalOpen(false);
+      refreshAppSettings();
+      addLog(
+        `Converted grzyClothTool project '${res.project.name}' (${res.project.items.length} drawables) into ${res.path}`,
+        'success'
+      );
+      res.warnings.forEach((w) => addLog(w, 'warn'));
+    } catch (err) {
+      addLog(`grzyClothTool conversion failed: ${String(err)}`, 'error');
+    }
+  };
+
   const handleOpenProject = async () => {
     if (!(await confirmDiscard())) return;
     try {
@@ -840,6 +875,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
         tattooCount={tattoos.length}
         onNewProject={handleNewProject}
         onOpenProject={handleOpenProject}
+        onConvertGrzyProject={handleConvertGrzyProject}
         onSaveProject={handleSaveProject}
         onSaveProjectAs={handleSaveProjectAs}
         onOpenFolder={handleOpenFolder}
@@ -1020,6 +1056,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
         onClose={() => setIsProjectModalOpen(false)}
         onCreate={handleCreateProject}
         onOpenProject={handleOpenProject}
+        onConvertGrzyProject={handleConvertGrzyProject}
         onOpenRecent={openProjectAt}
         onBrowseFolder={handleBrowseFolder}
       />
