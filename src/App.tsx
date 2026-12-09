@@ -958,13 +958,15 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
   };
 
   const handleExport = async (req: Omit<ExportRequest, 'items' | 'tattoos'>) => {
-    setSettings({
+    const used: ProjectSettings = {
       pack_name: req.pack_name,
       target_folder: req.target_folder,
       format: req.format,
       export_versioning: req.versioning,
       export_destination: req.export_destination,
-    });
+    };
+    // Only a real change marks the project as unsaved.
+    setSettings((prev) => ((Object.keys(used) as (keyof ProjectSettings)[]).every((k) => prev[k] === used[k]) ? prev : { ...prev, ...used }));
     setIsExporting(true);
     addLog(`Exporting '${req.pack_name}'...`, 'info');
     try {
