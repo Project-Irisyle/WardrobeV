@@ -35,11 +35,13 @@ All notable changes to WardrobeV are listed here. The format follows
   texture's current size.
 - The drawable list always shows each component in slot-number order.
 
+## [0.2.3] - 2026-12-09
+
 ### Fixed
 
 - The **Audio preset** field showed no options. It is now a dropdown of the known presets, grouped
-  by upper body, lower body and shoes, with a *Custom...* entry for any other name, in both the
-  inspector and bulk edit.
+  by upper body, lower body and shoes, with a *Custom...* entry for any other name. This applies to
+  both the inspector and bulk edit.
 
 ## [0.2.2] - 2026-12-09
 
@@ -148,7 +150,8 @@ All notable changes to WardrobeV are listed here. The format follows
 
 - First release.
 
-[0.2.4]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.2...v0.2.4
+[0.2.4]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.3...v0.2.4
+[0.2.3]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.1.0...v0.2.0
