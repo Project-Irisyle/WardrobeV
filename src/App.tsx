@@ -1168,6 +1168,8 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
             onUpdateSlotIndex={handleUpdateSlotIndex}
             onRevealPath={handleRevealPath}
             onContextMenu={openContextMenu}
+            is3DPreviewOpen={is3DPreviewOpen}
+            onToggle3DPreview={() => setIs3DPreviewOpen(!is3DPreviewOpen)}
           />
         </div>
 
