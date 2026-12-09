@@ -141,14 +141,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <label className="flex items-start gap-2 text-[11px] text-[#d4d4d8] cursor-pointer pt-1">
             <input
               type="checkbox"
-              checked={draft.git_track_cache_binaries}
+              checked={draft.git_track_cache_binaries ?? true}
               onChange={(e) => setDraft({ ...draft, git_track_cache_binaries: e.target.checked })}
               className="mt-0.5"
             />
             <span>
-              Track binary assets in project Git repos
+              Track Cache/ and Exports/ files in project Git repos
               <span className="block text-[10px] text-[#71717a]">
-                Off by default (tracks .wvproj metadata only and ignores Exports/ and Cache/ binaries).
+                On by default for full remote collaboration (includes all cached assets and exports).
               </span>
             </span>
           </label>

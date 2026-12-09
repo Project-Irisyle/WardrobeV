@@ -42,7 +42,7 @@ const DEFAULT_APP_SETTINGS: AppSettings = {
   default_max_dim: 2048,
   default_texture_format: 'bc7',
   default_export_format: 'five_m_resource',
-  git_track_cache_binaries: false,
+  git_track_cache_binaries: true,
   auto_check_updates: true,
   recent_projects: [],
 };
@@ -675,6 +675,43 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     }
   };
 
+  const handleCloneProject = async () => {
+    if (!(await confirmDiscard())) return;
+    const url = await askPrompt(
+      'Clone Git Project',
+      'Enter the remote Git repository URL (e.g. https://github.com/org/cloth-pack.git):',
+      ''
+    );
+    if (!url || !url.trim()) return;
+    const targetDir = await handleBrowseFolder();
+    if (!targetDir) return;
+    const repoName =
+      url
+        .trim()
+        .replace(/\/+$/, '')
+        .split('/')
+        .pop()
+        ?.replace(/\.git$/i, '') || 'wardrobev-project';
+    const sep = targetDir.includes('\\') ? '\\' : '/';
+    const cloneDest = `${targetDir.replace(/[\\/]+$/, '')}${sep}${repoName}`;
+    try {
+      const res = await withBusy('Cloning Git repository...', () =>
+        tauriInvoke<{ cloned_dir: string; project_file: string | null }>('git_clone_project', {
+          url: url.trim(),
+          targetDir: cloneDest,
+        })
+      );
+      addLog(`Cloned Git repository into ${res.cloned_dir}`, 'success');
+      if (res.project_file) {
+        await openProjectAt(res.project_file);
+      } else {
+        addLog(`Cloned into ${res.cloned_dir}, but no .wvproj file was found in the root.`, 'warn');
+      }
+    } catch (err) {
+      addLog(`Git clone failed: ${String(err)}`, 'error');
+    }
+  };
+
   const handleOpenProject = async () => {
     if (!(await confirmDiscard())) return;
     try {
@@ -974,6 +1011,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
         tattooCount={tattoos.length}
         onNewProject={handleNewProject}
         onOpenProject={handleOpenProject}
+        onCloneProject={handleCloneProject}
         onConvertGrzyProject={handleConvertGrzyProject}
         onSaveProject={handleSaveProject}
         onSaveProjectAs={handleSaveProjectAs}
@@ -1180,6 +1218,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
         onClose={() => setIsProjectModalOpen(false)}
         onCreate={handleCreateProject}
         onOpenProject={handleOpenProject}
+        onCloneProject={handleCloneProject}
         onConvertGrzyProject={handleConvertGrzyProject}
         onOpenRecent={openProjectAt}
         onBrowseFolder={handleBrowseFolder}

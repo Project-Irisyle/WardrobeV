@@ -732,6 +732,83 @@ async fn open_popout_viewport(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn git_set_remote(project_dir: String, url: String) -> Result<cloth::git::GitStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || cloth::git::set_remote(Path::new(&project_dir), &url))
+        .await
+        .map_err(|e| format!("Git remote task failed: {}", e))?
+}
+
+#[tauri::command]
+async fn git_set_identity(
+    project_dir: String,
+    name: String,
+    email: String,
+) -> Result<cloth::git::GitStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        cloth::git::set_identity(Path::new(&project_dir), &name, &email)
+    })
+    .await
+    .map_err(|e| format!("Git identity task failed: {}", e))?
+}
+
+#[tauri::command]
+async fn git_fetch(project_dir: String) -> Result<cloth::git::GitStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || cloth::git::fetch_all(Path::new(&project_dir)))
+        .await
+        .map_err(|e| format!("Git fetch task failed: {}", e))?
+}
+
+#[tauri::command]
+async fn git_pull(project_dir: String) -> Result<cloth::git::GitStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || cloth::git::pull(Path::new(&project_dir)))
+        .await
+        .map_err(|e| format!("Git pull task failed: {}", e))?
+}
+
+#[tauri::command]
+async fn git_push(project_dir: String) -> Result<cloth::git::GitStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || cloth::git::push(Path::new(&project_dir)))
+        .await
+        .map_err(|e| format!("Git push task failed: {}", e))?
+}
+
+#[tauri::command]
+async fn git_checkout_branch(
+    project_dir: String,
+    branch: String,
+    create: bool,
+) -> Result<cloth::git::GitStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        cloth::git::checkout_branch(Path::new(&project_dir), &branch, create)
+    })
+    .await
+    .map_err(|e| format!("Git checkout task failed: {}", e))?
+}
+
+#[tauri::command]
+async fn git_abort_merge(project_dir: String) -> Result<cloth::git::GitStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || cloth::git::abort_merge(Path::new(&project_dir)))
+        .await
+        .map_err(|e| format!("Git abort merge task failed: {}", e))?
+}
+
+#[tauri::command]
+async fn git_enable_lfs(project_dir: String) -> Result<cloth::git::GitStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || cloth::git::enable_lfs(Path::new(&project_dir)))
+        .await
+        .map_err(|e| format!("Git LFS task failed: {}", e))?
+}
+
+#[tauri::command]
+async fn git_clone_project(url: String, target_dir: String) -> Result<cloth::git::CloneResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        cloth::git::clone_project(&url, Path::new(&target_dir))
+    })
+    .await
+    .map_err(|e| format!("Git clone task failed: {}", e))?
+}
+
+#[tauri::command]
 fn get_app_version() -> String {
     cloth::updater::CURRENT_VERSION.to_string()
 }
@@ -828,6 +905,15 @@ pub fn run() {
             git_init,
             git_commit,
             git_restore_file,
+            git_set_remote,
+            git_set_identity,
+            git_fetch,
+            git_pull,
+            git_push,
+            git_checkout_branch,
+            git_abort_merge,
+            git_enable_lfs,
+            git_clone_project,
             get_app_version,
             check_for_updates,
             install_update

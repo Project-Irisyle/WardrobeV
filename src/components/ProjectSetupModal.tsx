@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { FolderOpen, FolderPlus, Clock, X, Settings } from 'lucide-react';
+import { FolderOpen, FolderPlus, Clock, X, Settings, FolderGit2 } from 'lucide-react';
 import { ExportFormat, RecentProject } from '../types/cloth';
 import { sanitizePackName } from './ExportModal';
 
@@ -21,6 +21,7 @@ interface ProjectSetupModalProps {
   onClose: () => void;
   onCreate: (input: CreateProjectInput) => Promise<void>;
   onOpenProject: () => Promise<void>;
+  onCloneProject: () => Promise<void>;
   onConvertGrzyProject: () => Promise<void>;
   onOpenRecent: (path: string) => Promise<void>;
   onBrowseFolder: () => Promise<string | null>;
@@ -38,6 +39,7 @@ export const ProjectSetupModal: React.FC<ProjectSetupModalProps> = ({
   onClose,
   onCreate,
   onOpenProject,
+  onCloneProject,
   onConvertGrzyProject,
   onOpenRecent,
   onBrowseFolder,
@@ -246,6 +248,15 @@ export const ProjectSetupModal: React.FC<ProjectSetupModalProps> = ({
             >
               <FolderOpen className="w-3.5 h-3.5 text-[#60a5fa]" />
               Open .wvproj File...
+            </button>
+            <button
+              type="button"
+              onClick={onCloneProject}
+              className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded bg-[#222226] hover:bg-[#2c2c32] text-[#d4d4d8] border border-[#333338] text-[11px] mb-2"
+              title="Clone a shared WardrobeV Git repository from GitHub, GitLab, or any Git remote"
+            >
+              <FolderGit2 className="w-3.5 h-3.5 text-emerald-400" />
+              Clone Git Project...
             </button>
             <button
               type="button"

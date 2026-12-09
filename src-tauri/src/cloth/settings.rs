@@ -21,6 +21,10 @@ fn default_auto_check_updates() -> bool {
     true
 }
 
+fn default_track_cache_binaries() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RecentProject {
     pub name: String,
@@ -38,7 +42,7 @@ pub struct AppSettings {
     pub default_texture_format: String,
     #[serde(default = "default_export_format")]
     pub default_export_format: ExportFormat,
-    #[serde(default)]
+    #[serde(default = "default_track_cache_binaries")]
     pub git_track_cache_binaries: bool,
     #[serde(default = "default_auto_check_updates")]
     pub auto_check_updates: bool,
@@ -53,7 +57,7 @@ impl Default for AppSettings {
             default_max_dim: default_max_dim(),
             default_texture_format: default_texture_format(),
             default_export_format: default_export_format(),
-            git_track_cache_binaries: false,
+            git_track_cache_binaries: default_track_cache_binaries(),
             auto_check_updates: default_auto_check_updates(),
             recent_projects: Vec::new(),
         }
