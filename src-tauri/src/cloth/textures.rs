@@ -1,6 +1,7 @@
 //! Texture operations backed by rage_bridge: optimise (downscale + mipmaps), inspect,
 //! decode to PNG for Texture Studio, and encode edited PNGs back into .ytd files.
-//! Generated files go to %LOCALAPPDATA%/OpenClothStudio/generated; originals are never touched.
+//! Generated files go to the project's Cache/drawables folder (or %LOCALAPPDATA%/WardrobeV/generated
+//! when no project folder is known); originals are never touched.
 
 use super::bridge;
 use super::optimizer::TextureInfo;

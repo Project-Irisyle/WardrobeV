@@ -11,7 +11,7 @@ Thanks for your interest in contributing to WardrobeV! This guide covers the tec
 WardrobeV is a desktop application built with **Tauri 2 (Rust)**, **React 19 + TypeScript + Tailwind CSS v4 + Three.js**, and a **.NET 10 C# helper (`rage_bridge`)** powered by [CodeWalker](https://github.com/dexyfex/CodeWalker) for RAGE binary file I/O.
 
 ```text
-React UI (src/)                     Drawable tree, inspector, Texture Studio, Tattoos, 3D Ped Viewport
+React UI (src/)                     Drawable list, item editor, Texture Studio, Tattoos, 3D Ped Viewport
    │  Tauri v2 IPC commands
    ▼
 Rust Core (src-tauri/src/cloth/)
@@ -34,7 +34,7 @@ rage_bridge (tools/rage_bridge/, C# .NET 10 + CodeWalker.Core)
 ### Key Design Decisions
 - **Business logic lives in Rust**: Scanning, pairing, reindexing, validation, and addon splitting are implemented and unit-tested in `src-tauri/src/cloth/`.
 - **`rage_bridge` is a thin RAGE I/O layer**: It receives a fully planned JSON payload from Rust and handles RAGE resource serialization (`.ymt`, `.ytd`, `.ydd`, `dlc.rpf`).
-- **Non-destructive asset handling**: Optimized or Texture Studio-edited `.ytd` files are written to `%LOCALAPPDATA%/WardrobeV/generated/` so source files are never mutated.
+- **Non-destructive asset handling**: Optimized or Texture Studio-edited `.ytd` files are written as new copies into the project's `Cache/drawables/` folder (stored relative to the `.wvproj`), so source files are never mutated and projects stay portable.
 
 ---
 
