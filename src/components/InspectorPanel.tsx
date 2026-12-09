@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  AUDIO_OPTIONS,
   ClothItem,
   ComponentSlot,
   DRAWABLE_FLAGS,
@@ -38,6 +37,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import { SlotIndexInput } from './SlotIndexInput';
+import { AudioPresetSelect } from './AudioPresetSelect';
 import { TextureDrop, TextureList, formatSize } from './TextureList';
 import { tauriInvoke } from '../lib/tauri';
 import {
@@ -792,12 +792,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     <Card title="Options" className="self-start w-full">
       <div className="p-3 space-y-3">
         <Field label="Audio preset">
-          <CommitInput value={item.audio} list="wv-audio" onCommit={(audio) => set({ audio: audio.trim() || 'none' })} className="font-mono" />
-          <datalist id="wv-audio">
-            {AUDIO_OPTIONS.map((a) => (
-              <option key={a} value={a} />
-            ))}
-          </datalist>
+          <AudioPresetSelect value={item.audio} onChange={(audio) => set({ audio })} />
         </Field>
         <div className="space-y-1.5">
           {!isProp && <Slider label="High heels" value={item.expression_mods[4]} min={0} max={1} step={0.01} onCommit={(v) => setMod(4, v)} />}

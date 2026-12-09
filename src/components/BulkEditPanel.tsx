@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeftRight, ChevronDown, Layers, Loader2, RotateCcw, Trash2, Wand2 } from 'lucide-react';
-import { AUDIO_OPTIONS, ClothItem, ComponentSlot, DRAWABLE_FLAGS, PedGender, RENDER_FLAGS, SLOT_INFO, isPropSlot } from '../types/cloth';
+import { ClothItem, ComponentSlot, DRAWABLE_FLAGS, PedGender, RENDER_FLAGS, SLOT_INFO, isPropSlot } from '../types/cloth';
 import { FixContext, convertTextureFormat, optimiseTexture, revertTexture } from '../lib/fixes';
 import { ContextMenuEntry } from './ContextMenu';
 import { formatSize } from './TextureList';
+import { AudioPresetSelect } from './AudioPresetSelect';
 import { TEXTURE_FORMATS } from './InspectorPanel';
 
 interface BulkEditPanelProps {
@@ -243,18 +244,7 @@ export const BulkEditPanel: React.FC<BulkEditPanelProps> = ({ items, fixContext,
                 </Field>
               )}
               <Field label="Audio preset">
-                <TextCommit
-                  value={audio === MIXED ? '' : audio}
-                  placeholder={audio === MIXED ? 'Mixed' : ''}
-                  list="wv-bulk-audio"
-                  onCommit={(v) => patch((i) => ({ ...i, audio: v.trim() }))}
-                  className="font-mono"
-                />
-                <datalist id="wv-bulk-audio">
-                  {AUDIO_OPTIONS.map((a) => (
-                    <option key={a} value={a} />
-                  ))}
-                </datalist>
+                <AudioPresetSelect value={audio === MIXED ? null : audio} onChange={(v) => patch((i) => ({ ...i, audio: v }))} />
               </Field>
               {!allProps && (
                 <Field label="High heels (0-1)">
