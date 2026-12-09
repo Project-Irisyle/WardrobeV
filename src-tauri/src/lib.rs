@@ -15,6 +15,40 @@ use tauri::Manager;
 const BUDGET_BYTES: u64 = 16 * 1024 * 1024;
 
 #[tauri::command]
+fn reveal_in_explorer(path: String) -> Result<(), String> {
+    let p = Path::new(&path);
+    #[cfg(windows)]
+    {
+        if p.is_file() {
+            std::process::Command::new("explorer")
+                .args(["/select,", &path])
+                .spawn()
+                .map_err(|e| format!("Failed to open Explorer: {}", e))?;
+            return Ok(());
+        }
+        let dir = if p.is_dir() {
+            p
+        } else {
+            p.parent().filter(|d| d.is_dir()).ok_or_else(|| format!("Path not found: {}", path))?
+        };
+        std::process::Command::new("explorer")
+            .arg(dir)
+            .spawn()
+            .map_err(|e| format!("Failed to open Explorer: {}", e))?;
+        return Ok(());
+    }
+    #[cfg(not(windows))]
+    {
+        let dir = if p.is_dir() { p } else { p.parent().unwrap_or(p) };
+        std::process::Command::new("xdg-open")
+            .arg(dir)
+            .spawn()
+            .map_err(|e| format!("Failed to open folder: {}", e))?;
+        Ok(())
+    }
+}
+
+#[tauri::command]
 fn select_folder() -> Option<String> {
     rfd::FileDialog::new()
         .set_title("Select GTA V Clothing Folder")
@@ -667,6 +701,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            reveal_in_explorer,
             select_folder,
             select_gta_directory,
             check_game_installation,

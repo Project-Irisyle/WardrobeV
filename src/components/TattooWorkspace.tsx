@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Plus, Trash2, Copy, Image as ImageIcon } from 'lucide-react';
+import { Plus, Trash2, Copy, Image as ImageIcon, FolderOpen } from 'lucide-react';
 import { TATTOO_ZONES, Tattoo, TattooZone } from '../types/cloth';
 import { tauriInvoke } from '../lib/tauri';
+import { ContextMenuEntry } from './ContextMenu';
 
 interface TattooWorkspaceProps {
   tattoos: Tattoo[];
@@ -9,6 +10,8 @@ interface TattooWorkspaceProps {
   onRequireProject: () => void;
   onChange: (tattoos: Tattoo[]) => void;
   onLog: (message: string, level?: 'info' | 'warn' | 'error' | 'success') => void;
+  onRevealPath?: (path: string) => void;
+  onContextMenu?: (x: number, y: number, items: ContextMenuEntry[]) => void;
 }
 
 const inputCls = 'bg-[#18181b] border border-[#3f3f46] rounded px-2 py-1 text-white text-[11px] focus:outline-none focus:border-[#3b82f6]';
@@ -92,7 +95,15 @@ const Placement: React.FC<{ tattoo: Tattoo; onChange: (patch: Partial<Tattoo>) =
   );
 };
 
-export const TattooWorkspace: React.FC<TattooWorkspaceProps> = ({ tattoos, hasProject, onRequireProject, onChange, onLog }) => {
+export const TattooWorkspace: React.FC<TattooWorkspaceProps> = ({
+  tattoos,
+  hasProject,
+  onRequireProject,
+  onChange,
+  onLog,
+  onRevealPath,
+  onContextMenu,
+}) => {
   const [selectedId, setSelectedId] = useState<string | null>(tattoos[0]?.id ?? null);
   const selected = tattoos.find((t) => t.id === selectedId) ?? null;
 
@@ -154,6 +165,42 @@ export const TattooWorkspace: React.FC<TattooWorkspaceProps> = ({ tattoos, hasPr
             <div
               key={t.id}
               onClick={() => setSelectedId(t.id)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setSelectedId(t.id);
+                onContextMenu?.(e.clientX, e.clientY, [
+                  {
+                    label: 'Open File Location',
+                    icon: <FolderOpen className="w-3.5 h-3.5" />,
+                    onClick: () => onRevealPath?.(t.image_path),
+                  },
+                  {
+                    label: 'Copy File Path',
+                    icon: <Copy className="w-3.5 h-3.5" />,
+                    onClick: () => navigator.clipboard.writeText(t.image_path),
+                  },
+                  'separator',
+                  {
+                    label: 'Duplicate',
+                    icon: <Copy className="w-3.5 h-3.5" />,
+                    onClick: () => {
+                      const copy = { ...t, id: `tat-${Date.now().toString(36)}`, name: `${t.name} copy` };
+                      onChange([...tattoos, copy]);
+                      setSelectedId(copy.id);
+                    },
+                  },
+                  {
+                    label: 'Remove',
+                    icon: <Trash2 className="w-3.5 h-3.5" />,
+                    danger: true,
+                    onClick: () => {
+                      onChange(tattoos.filter((x) => x.id !== t.id));
+                      if (selectedId === t.id) setSelectedId(null);
+                    },
+                  },
+                ]);
+              }}
               className={`flex items-center gap-2 p-1.5 rounded cursor-pointer ${
                 t.id === selectedId ? 'bg-[#264f78] text-white' : 'hover:bg-[#25252a] text-[#d4d4d8]'
               }`}

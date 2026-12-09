@@ -24,10 +24,14 @@ import {
   Plus,
   Brush,
   Wand2,
+  FolderOpen,
+  Eye,
+  RotateCcw,
 } from 'lucide-react';
 import { SlotIndexInput } from './SlotIndexInput';
 import { tauriInvoke } from '../lib/tauri';
 import { FixContext, addTexturesTo, fixesFor, optimiseTexture } from '../lib/fixes';
+import { ContextMenuEntry } from './ContextMenu';
 
 interface InspectorPanelProps {
   item: ClothItem | null;
@@ -37,6 +41,8 @@ interface InspectorPanelProps {
   onChange: (item: ClothItem) => void;
   onUpdateSlotIndex: (id: string, newIndex: number) => void;
   onOpenStudio: (itemId: string, textureIndex: number) => void;
+  onRevealPath?: (path: string) => void;
+  onContextMenu?: (x: number, y: number, items: ContextMenuEntry[]) => void;
 }
 
 const formatSize = (bytes: number) => {
@@ -129,6 +135,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onChange,
   onUpdateSlotIndex,
   onOpenStudio,
+  onRevealPath,
+  onContextMenu,
 }) => {
   const [copied, setCopied] = useState(false);
   const [reports, setReports] = useState<TextureBudgetReport[] | null>(null);
@@ -356,6 +364,90 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             <div
               key={tex.file.path}
               onClick={() => onSelectTexture(i)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onSelectTexture(i);
+                const entries: ContextMenuEntry[] = [
+                  {
+                    label: 'Preview on 3D Ped',
+                    icon: <Eye className="w-3.5 h-3.5" />,
+                    onClick: () => onSelectTexture(i),
+                  },
+                  {
+                    label: 'Edit in Texture Studio',
+                    icon: <Brush className="w-3.5 h-3.5" />,
+                    onClick: () => onOpenStudio(item.id, i),
+                  },
+                  {
+                    label: 'Optimise Texture',
+                    icon: <Wand2 className="w-3.5 h-3.5" />,
+                    disabled: busy !== null,
+                    onClick: () =>
+                      run(`opt-${i}`, async () => {
+                        const apply = await optimiseTexture(fixContext, item.id, tex.file.path);
+                        await fixContext.commit(apply(fixContext.items));
+                      }),
+                  },
+                  'separator',
+                  {
+                    label: tex.source_path ? 'Open Cached / Edited File Location' : 'Open File Location',
+                    icon: <FolderOpen className="w-3.5 h-3.5" />,
+                    onClick: () => onRevealPath?.(tex.file.path),
+                  },
+                ];
+                if (tex.source_path) {
+                  entries.push({
+                    label: 'Open Original Source File Location',
+                    icon: <FolderOpen className="w-3.5 h-3.5" />,
+                    onClick: () => onRevealPath?.(tex.source_path!),
+                  });
+                }
+                entries.push({
+                  label: 'Copy File Path',
+                  icon: <Copy className="w-3.5 h-3.5" />,
+                  onClick: () => navigator.clipboard.writeText(tex.file.path),
+                });
+                if (tex.source_path) {
+                  entries.push('separator', {
+                    label: 'Revert to Original',
+                    icon: <RotateCcw className="w-3.5 h-3.5" />,
+                    disabled: busy !== null,
+                    onClick: () =>
+                      run(`rev-${i}`, async () => {
+                        const origPath = tex.source_path!;
+                        let fileMeta: Partial<ClothFile> = { path: origPath };
+                        try {
+                          const info = await tauriInvoke<ClothFile>('inspect_asset_file', { path: origPath });
+                          fileMeta = { path: origPath, size_bytes: info.size_bytes, is_oversized: info.is_oversized };
+                        } catch {}
+                        const reverted = fixContext.items.map((it) =>
+                          it.id === item.id
+                            ? {
+                                ...it,
+                                textures: it.textures.map((t, j) =>
+                                  j === i ? { ...t, file: { ...t.file, ...fileMeta }, source_path: null, studio_doc: t.studio_doc } : t
+                                ),
+                              }
+                            : it
+                        );
+                        try {
+                          const annotated = await tauriInvoke<ClothItem[]>('annotate_items', { items: reverted });
+                          await fixContext.commit(annotated);
+                        } catch {
+                          await fixContext.commit(reverted);
+                        }
+                      }),
+                  });
+                }
+                entries.push('separator', {
+                  label: 'Remove Texture',
+                  icon: <Trash2 className="w-3.5 h-3.5" />,
+                  danger: true,
+                  onClick: () => set({ textures: item.textures.filter((_, j) => j !== i) }),
+                });
+                onContextMenu?.(e.clientX, e.clientY, entries);
+              }}
               className={`bg-[#18181b] border rounded p-1.5 space-y-1 font-mono text-[11px] cursor-pointer transition-colors ${
                 isPreviewed ? 'border-[#3b82f6] bg-[#1c2330]' : 'border-[#2d2d32] hover:border-[#3f3f46]'
               }`}
@@ -570,7 +662,33 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               {item.drawable_file.joaat_hex}
             </span>
           </Row>
-          <div className="bg-[#18181b] border border-[#2d2d32] rounded p-2 text-[10px] font-mono text-[#a1a1aa] break-all select-all">
+          <div
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              const entries: ContextMenuEntry[] = [
+                {
+                  label: 'Open File Location',
+                  icon: <FolderOpen className="w-3.5 h-3.5" />,
+                  onClick: () => onRevealPath?.(item.drawable_file.path),
+                },
+                {
+                  label: 'Copy File Path',
+                  icon: <Copy className="w-3.5 h-3.5" />,
+                  onClick: () => navigator.clipboard.writeText(item.drawable_file.path),
+                },
+              ];
+              if (fixContext.projectDir) {
+                entries.push({
+                  label: 'Open Project Cache Folder',
+                  icon: <FolderOpen className="w-3.5 h-3.5" />,
+                  onClick: () => onRevealPath?.(`${fixContext.projectDir}\\Cache\\drawables`),
+                });
+              }
+              onContextMenu?.(e.clientX, e.clientY, entries);
+            }}
+            className="bg-[#18181b] border border-[#2d2d32] rounded p-2 text-[10px] font-mono text-[#a1a1aa] break-all select-all cursor-context-menu"
+          >
             {item.drawable_file.path}
           </div>
         </Section>

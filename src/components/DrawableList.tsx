@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, FolderOpen, Glasses, Search, Shirt, Trash2, UserPlus } from 'lucide-react';
+import { Brush, ChevronDown, ChevronRight, Copy, FolderOpen, Glasses, Hash, Search, Shirt, Trash2, UserPlus, Users } from 'lucide-react';
 import { ClothItem, PedGender, SLOT_INFO } from '../types/cloth';
+import { ContextMenuEntry } from './ContextMenu';
 
 export type FilterMode = 'all' | 'conflicts' | 'warnings';
 export type SelectMode = 'single' | 'toggle' | 'range';
@@ -18,6 +19,11 @@ interface DrawableListProps {
   onAdd: (gender: 'male' | 'female') => void;
   onRemove: () => void;
   onImportFolder: () => void;
+  projectDir?: string | null;
+  onRevealPath?: (path: string) => void;
+  onChangeGender?: (item: ClothItem, gender: PedGender) => void;
+  onOpenStudio?: (itemId: string, textureIndex: number) => void;
+  onContextMenu?: (x: number, y: number, items: ContextMenuEntry[]) => void;
   searchQuery: string;
   onSearchChange: (q: string) => void;
   filterMode: FilterMode;
@@ -51,6 +57,11 @@ export const DrawableList: React.FC<DrawableListProps> = ({
   onAdd,
   onRemove,
   onImportFolder,
+  projectDir,
+  onRevealPath,
+  onChangeGender,
+  onOpenStudio,
+  onContextMenu,
   searchQuery,
   onSearchChange,
   filterMode,
@@ -177,6 +188,57 @@ export const DrawableList: React.FC<DrawableListProps> = ({
                               <div
                                 key={item.id}
                                 onClick={(e) => onSelect(item.id, e.shiftKey ? 'range' : e.ctrlKey || e.metaKey ? 'toggle' : 'single', orderedIds)}
+                                onContextMenu={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  if (!selectedIds.has(item.id)) onSelect(item.id, 'single', orderedIds);
+                                  const entries: ContextMenuEntry[] = [
+                                    {
+                                      label: 'Open File Location',
+                                      icon: <FolderOpen className="w-3.5 h-3.5" />,
+                                      onClick: () => onRevealPath?.(item.drawable_file.path),
+                                    },
+                                  ];
+                                  if (projectDir) {
+                                    entries.push({
+                                      label: 'Open Project Cache Folder',
+                                      icon: <FolderOpen className="w-3.5 h-3.5" />,
+                                      onClick: () => onRevealPath?.(`${projectDir}\\Cache\\drawables`),
+                                    });
+                                  }
+                                  entries.push(
+                                    {
+                                      label: 'Copy File Path',
+                                      icon: <Copy className="w-3.5 h-3.5" />,
+                                      onClick: () => navigator.clipboard.writeText(item.drawable_file.path),
+                                    },
+                                    {
+                                      label: `Copy JOAAT (${item.drawable_file.joaat_hex})`,
+                                      icon: <Hash className="w-3.5 h-3.5" />,
+                                      onClick: () => navigator.clipboard.writeText(item.drawable_file.joaat_hex),
+                                    },
+                                    'separator',
+                                    {
+                                      label: item.gender === 'male' ? 'Switch Ped to Female' : 'Switch Ped to Male',
+                                      icon: <Users className="w-3.5 h-3.5" />,
+                                      onClick: () => onChangeGender?.(item, item.gender === 'male' ? 'female' : 'male'),
+                                    },
+                                    {
+                                      label: 'Edit Primary Texture in Studio',
+                                      icon: <Brush className="w-3.5 h-3.5" />,
+                                      disabled: item.textures.length === 0,
+                                      onClick: () => onOpenStudio?.(item.id, 0),
+                                    },
+                                    'separator',
+                                    {
+                                      label: 'Remove from Project',
+                                      icon: <Trash2 className="w-3.5 h-3.5" />,
+                                      danger: true,
+                                      onClick: onRemove,
+                                    }
+                                  );
+                                  onContextMenu?.(e.clientX, e.clientY, entries);
+                                }}
                                 title={item.drawable_file.path}
                                 className={`flex items-center gap-1.5 pl-9 pr-2 py-[3px] cursor-pointer ${
                                   isActive

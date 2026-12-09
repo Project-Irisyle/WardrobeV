@@ -16,6 +16,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { GitModal } from './components/GitModal';
 import { AboutModal } from './components/AboutModal';
 import { ConfirmModal, DialogRequest } from './components/ConfirmModal';
+import { ContextMenu, ContextMenuEntry, ContextMenuState } from './components/ContextMenu';
 import { CreateProjectInput, ProjectSetupModal } from './components/ProjectSetupModal';
 import { PedViewport } from './components/PedViewport';
 import { StandaloneViewport } from './components/StandaloneViewport';
@@ -144,6 +145,16 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
   const [isAboutModalOpen, setIsAboutModalOpen] = useState(false);
   const [appSettings, setAppSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
   const [dialog, setDialog] = useState<DialogRequest | null>(null);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+
+  const openContextMenu = (x: number, y: number, menuItems: ContextMenuEntry[]) => setContextMenu({ x, y, items: menuItems });
+  const handleRevealPath = async (path: string) => {
+    try {
+      await tauriInvoke('reveal_in_explorer', { path });
+    } catch (err) {
+      addLog(`Could not open file location: ${String(err)}`, 'error');
+    }
+  };
   const [gameStatus, setGameStatus] = useState<GameStatus | null>(null);
   const [isExporting, setIsExporting] = useState(false);
 
@@ -910,6 +921,8 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
           onRequireProject={() => setIsProjectModalOpen(true)}
           onChange={setTattoos}
           onLog={addLog}
+          onRevealPath={handleRevealPath}
+          onContextMenu={openContextMenu}
         />
       ) : (
       <div className="flex-1 flex overflow-hidden relative min-h-0">
@@ -927,6 +940,17 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
             onAdd={handleAddDrawables}
             onRemove={handleRemoveSelected}
             onImportFolder={handleOpenFolder}
+            projectDir={projectDir}
+            onRevealPath={handleRevealPath}
+            onChangeGender={(item, gender) =>
+              handleItemChange({
+                ...item,
+                gender,
+                findings: item.findings.filter((f) => f.code !== 'gender_guessed'),
+              })
+            }
+            onOpenStudio={(itemId, textureIndex) => setStudio({ itemId, textureIndex })}
+            onContextMenu={openContextMenu}
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
             filterMode={filterMode}
@@ -944,6 +968,8 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
             onChange={handleItemChange}
             onUpdateSlotIndex={handleUpdateSlotIndex}
             onOpenStudio={(itemId, textureIndex) => setStudio({ itemId, textureIndex })}
+            onRevealPath={handleRevealPath}
+            onContextMenu={openContextMenu}
           />
         </div>
 
@@ -1082,6 +1108,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
       />
 
       <ConfirmModal dialog={dialog} onDone={() => setDialog(null)} />
+      <ContextMenu menu={contextMenu} onClose={() => setContextMenu(null)} />
     </div>
   );
 }
