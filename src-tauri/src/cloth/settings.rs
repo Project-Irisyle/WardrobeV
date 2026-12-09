@@ -110,26 +110,36 @@ pub fn record_recent(name: &str, path: &str) -> AppSettings {
     s
 }
 
-/// Remove cached preview PNGs and generated files in `%LOCALAPPDATA%/WardrobeV/cache/drawables`.
-/// Returns bytes freed.
-pub fn clear_preview_cache() -> Result<u64, String> {
-    let base = std::env::var("LOCALAPPDATA")
+/// Remove the derived caches in `%LOCALAPPDATA%/WardrobeV`: every file under `cache/` (drawable
+/// previews and the base-ped meshes, which are rebuilt from `base_ped/` on the next load) and the
+/// optimised copies in `generated/` that no open item uses (`keep`). Returns bytes freed.
+pub fn clear_preview_cache(keep: &[String]) -> Result<u64, String> {
+    let root = std::env::var("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir())
-        .join("WardrobeV")
-        .join("cache")
-        .join("drawables");
-    if !base.exists() {
-        return Ok(0);
-    }
+        .join("WardrobeV");
+    let keep: std::collections::HashSet<String> = keep.iter().map(|p| normalize(p)).collect();
     let mut freed = 0u64;
-    for entry in walkdir::WalkDir::new(&base).into_iter().filter_map(|e| e.ok()) {
-        if entry.file_type().is_file() {
-            if let Ok(m) = entry.metadata() {
-                freed += m.len();
+    for (dir, check_keep) in [(root.join("cache"), false), (root.join("generated"), true)] {
+        if !dir.exists() {
+            continue;
+        }
+        for entry in walkdir::WalkDir::new(&dir).into_iter().filter_map(|e| e.ok()) {
+            if !entry.file_type().is_file() {
+                continue;
             }
-            let _ = fs::remove_file(entry.path());
+            if check_keep && keep.contains(&normalize(&entry.path().to_string_lossy())) {
+                continue;
+            }
+            let len = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            if fs::remove_file(entry.path()).is_ok() {
+                freed += len;
+            }
         }
     }
     Ok(freed)
+}
+
+fn normalize(path: &str) -> String {
+    path.replace('/', "\\").to_ascii_lowercase()
 }

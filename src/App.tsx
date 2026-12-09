@@ -1240,6 +1240,13 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
           checkGame();
         }}
         onBrowseGta={handleSelectGameFolder}
+        inUsePaths={() =>
+          itemsRef.current.flatMap((i) => [
+            i.drawable_file.path,
+            ...(i.first_person_path ? [i.first_person_path] : []),
+            ...i.textures.map((t) => t.file.path),
+          ])
+        }
         onLog={addLog}
       />
 

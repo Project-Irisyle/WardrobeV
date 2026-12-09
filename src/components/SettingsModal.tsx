@@ -10,6 +10,8 @@ interface SettingsModalProps {
   onSave: (next: AppSettings) => Promise<void>;
   onBrowseGta: () => Promise<string | null>;
   onLog: (msg: string, level?: 'info' | 'warn' | 'error' | 'success') => void;
+  /** Files the open project uses, which Clear cache must keep. */
+  inUsePaths: () => string[];
 }
 
 const inputCls =
@@ -22,6 +24,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSave,
   onBrowseGta,
   onLog,
+  inUsePaths,
 }) => {
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [saving, setSaving] = useState(false);
@@ -49,9 +52,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleClearCache = async () => {
     setClearing(true);
     try {
-      const freed = await tauriInvoke<number>('clear_app_cache');
+      const freed = await tauriInvoke<number>('clear_app_cache', { keep: inUsePaths() });
       const mb = (freed / (1024 * 1024)).toFixed(2);
-      onLog(`Cleared preview cache (${mb} MB freed).`, 'success');
+      onLog(`Cleared the preview cache and unused generated textures (${mb} MB freed).`, 'success');
     } catch (err) {
       onLog(`Cache cleanup failed: ${String(err)}`, 'error');
     } finally {
@@ -173,10 +176,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               type="button"
               disabled={clearing}
               onClick={handleClearCache}
+              title="Delete 3D preview and base-ped caches (rebuilt on demand) and optimised textures no open item uses"
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-[#27272a] hover:bg-[#323238] text-[#d4d4d8] text-[11px] disabled:opacity-50"
             >
               <Trash2 className="w-3.5 h-3.5 text-amber-400" />
-              {clearing ? 'Clearing...' : 'Clear 3D preview cache'}
+              {clearing ? 'Clearing...' : 'Clear cache'}
             </button>
 
             <div className="flex gap-2">

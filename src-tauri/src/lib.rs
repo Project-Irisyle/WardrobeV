@@ -688,8 +688,8 @@ fn save_app_settings(app_settings: AppSettings) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn clear_app_cache() -> Result<u64, String> {
-    settings::clear_preview_cache()
+fn clear_app_cache(keep: Vec<String>) -> Result<u64, String> {
+    settings::clear_preview_cache(&keep)
 }
 
 #[tauri::command]
