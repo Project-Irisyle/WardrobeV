@@ -72,6 +72,16 @@ fn run_git(dir: Option<&Path>, args: &[&str]) -> Result<String, String> {
     }
 }
 
+/// Refuse user-supplied values that git would read as an option (e.g. a clone "URL" of
+/// `--upload-pack=<command>` runs that command).
+fn not_an_option<'a>(what: &str, value: &'a str) -> Result<&'a str, String> {
+    if value.starts_with('-') {
+        Err(format!("Invalid {}: '{}' must not start with '-'.", what, value))
+    } else {
+        Ok(value)
+    }
+}
+
 pub fn is_available() -> bool {
     run_git(None, &["--version"]).is_ok()
 }
@@ -275,7 +285,7 @@ pub fn enable_lfs(project_dir: &Path) -> Result<GitStatus, String> {
 
 /// Set or update the `origin` remote URL (or remove it if `url` is empty).
 pub fn set_remote(project_dir: &Path, url: &str) -> Result<GitStatus, String> {
-    let trimmed = url.trim();
+    let trimmed = not_an_option("remote URL", url.trim())?;
     let has_origin = run_git(Some(project_dir), &["remote", "get-url", "origin"]).is_ok();
     if trimmed.is_empty() {
         if has_origin {
@@ -346,7 +356,7 @@ pub fn push(project_dir: &Path) -> Result<GitStatus, String> {
 }
 
 pub fn checkout_branch(project_dir: &Path, branch: &str, create: bool) -> Result<GitStatus, String> {
-    let b = branch.trim();
+    let b = not_an_option("branch name", branch.trim())?;
     if b.is_empty() {
         return Err("Branch name cannot be empty.".to_string());
     }
@@ -367,7 +377,8 @@ pub fn restore_file_at(project_dir: &Path, commit_hash: &str, rel_file: &str) ->
     if commit_hash.trim().is_empty() || rel_file.trim().is_empty() {
         return Err("Invalid commit or file path.".to_string());
     }
-    run_git(Some(project_dir), &["checkout", commit_hash.trim(), "--", rel_file.trim()])?;
+    let hash = not_an_option("commit", commit_hash.trim())?;
+    run_git(Some(project_dir), &["checkout", hash, "--", rel_file.trim()])?;
     Ok(status(project_dir))
 }
 
@@ -376,7 +387,7 @@ pub fn clone_project(url: &str, target_dir: &Path) -> Result<CloneResult, String
     if !is_available() {
         return Err("Git is not installed or not on PATH.".to_string());
     }
-    let trimmed = url.trim();
+    let trimmed = not_an_option("repository URL", url.trim())?;
     if trimmed.is_empty() {
         return Err("Repository URL cannot be empty.".to_string());
     }
@@ -384,7 +395,7 @@ pub fn clone_project(url: &str, target_dir: &Path) -> Result<CloneResult, String
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let target_str = target_dir.to_string_lossy().to_string();
-    run_git(None, &["clone", trimmed, &target_str])?;
+    run_git(None, &["clone", "--", trimmed, &target_str])?;
 
     let project_file = find_wvproj(target_dir).map(|p| p.to_string_lossy().to_string());
     Ok(CloneResult {
@@ -412,6 +423,13 @@ fn find_wvproj(dir: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refuses_option_like_arguments() {
+        assert!(not_an_option("repository URL", "--upload-pack=calc").is_err());
+        assert!(clone_project("--upload-pack=calc", Path::new("unused")).is_err());
+        assert_eq!(not_an_option("branch name", "feature/x").unwrap(), "feature/x");
+    }
 
     #[test]
     fn init_commit_and_log_round_trip() {
