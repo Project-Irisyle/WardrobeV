@@ -2,9 +2,12 @@
 //!
 //! Queries `https://api.github.com/repos/Project-Irisyle/WardrobeV/releases/latest`,
 //! compares the latest release tag against the compiled `CARGO_PKG_VERSION`, and can
-//! download & launch the Windows NSIS/MSI installer automatically.
+//! download & launch the Windows NSIS/MSI installer automatically. A downloaded installer
+//! only runs when its SHA-256 matches the release's `SHA256SUMS.txt` (published by
+//! `.github/workflows/release.yml`).
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -15,6 +18,8 @@ pub const LATEST_RELEASE_API: &str =
     "https://api.github.com/repos/Project-Irisyle/WardrobeV/releases/latest";
 pub const RELEASES_PAGE_URL: &str = "https://github.com/Project-Irisyle/WardrobeV/releases/latest";
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Release asset listing `<sha256>  <file name>` for every installer.
+pub const CHECKSUMS_ASSET: &str = "SHA256SUMS.txt";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpdateCheckResult {
@@ -120,16 +125,41 @@ pub fn select_windows_asset(assets: &[GitHubAsset]) -> Option<&GitHubAsset> {
         .find(|a| !is_skip(&a.name) && a.name.to_ascii_lowercase().ends_with(".zip"))
 }
 
-/// Restrict download URLs to official GitHub release hosts for WardrobeV.
+/// Only download release assets of the WardrobeV repository (GitHub redirects them to its CDN).
 pub fn validate_download_url(url: &str) -> Result<(), String> {
-    let allowed = url.starts_with(&format!("https://github.com/{}/releases/", GITHUB_REPO))
-        || url.starts_with("https://objects.githubusercontent.com/")
-        || url.starts_with("https://release-assets.githubusercontent.com/");
+    let prefix = format!("https://github.com/{}/releases/download/", GITHUB_REPO);
+    let allowed = url
+        .strip_prefix(&prefix)
+        .map(|rest| !rest.contains("..") && !rest.contains('?') && !rest.contains('#') && rest.matches('/').count() == 1)
+        .unwrap_or(false);
     if allowed {
         Ok(())
     } else {
         Err(format!("Refusing to download update from untrusted URL: {}", url))
     }
+}
+
+/// The checksum list published next to an installer (same release folder).
+fn checksums_url_for(asset_url: &str) -> Option<String> {
+    asset_url.rsplit_once('/').map(|(dir, _)| format!("{}/{}", dir, CHECKSUMS_ASSET))
+}
+
+/// The expected SHA-256 (lowercase hex) of `asset_name` in a `sha256sum`-style listing.
+pub fn expected_sha256(listing: &str, asset_name: &str) -> Option<String> {
+    listing.lines().find_map(|line| {
+        let mut parts = line.split_whitespace();
+        let hash = parts.next()?;
+        let name = parts.next()?.trim_start_matches('*');
+        (name == asset_name && hash.len() == 64 && hash.chars().all(|c| c.is_ascii_hexdigit()))
+            .then(|| hash.to_ascii_lowercase())
+    })
+}
+
+fn sha256_file(path: &Path) -> Result<String, String> {
+    let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut hasher = Sha256::new();
+    io::copy(&mut file, &mut hasher).map_err(|e| e.to_string())?;
+    Ok(hasher.finalize().iter().map(|b| format!("{:02x}", b)).collect())
 }
 
 fn http_agent() -> ureq::Agent {
@@ -249,6 +279,27 @@ pub fn download_and_launch_installer(
         .map_err(|e| format!("Download interrupted: {}", e))?;
     drop(file);
 
+    // Never run a file whose checksum the release does not vouch for.
+    let manual = format!("Download it from {} instead.", RELEASES_PAGE_URL);
+    let sums_url = checksums_url_for(asset_url).ok_or("Invalid asset URL")?;
+    let listing = agent
+        .get(&sums_url)
+        .call()
+        .map_err(|e| format!("This release has no {} to verify the installer ({}). {}", CHECKSUMS_ASSET, e, manual))?
+        .into_string()
+        .map_err(|e| format!("Could not read {}: {}", CHECKSUMS_ASSET, e))?;
+    let file_name = asset_url.rsplit('/').next().unwrap_or(asset_name);
+    let expected = expected_sha256(&listing, file_name)
+        .ok_or_else(|| format!("{} does not list {}. {}", CHECKSUMS_ASSET, file_name, manual))?;
+    let actual = sha256_file(&dest)?;
+    if actual != expected {
+        let _ = fs::remove_file(&dest);
+        return Err(format!(
+            "The downloaded installer failed verification (SHA-256 {} instead of {}) and was deleted. {}",
+            actual, expected, manual
+        ));
+    }
+
     let lower = safe_name.to_ascii_lowercase();
     #[cfg(windows)]
     {
@@ -321,7 +372,23 @@ mod tests {
             "https://github.com/Project-Irisyle/WardrobeV/releases/download/v0.2.0/WardrobeV_0.2.0_x64-setup.exe"
         )
         .is_ok());
-        assert!(validate_download_url("https://objects.githubusercontent.com/abc/installer.exe").is_ok());
+        assert!(validate_download_url("https://objects.githubusercontent.com/abc/installer.exe").is_err());
+        assert!(validate_download_url("https://github.com/Project-Irisyle/WardrobeV/releases/../../evil/x.exe").is_err());
+        assert!(validate_download_url("https://github.com/someone/WardrobeV/releases/download/v1/x.exe").is_err());
         assert!(validate_download_url("https://evil.example.com/malware.exe").is_err());
+    }
+
+    #[test]
+    fn finds_the_expected_checksum() {
+        let a = "a".repeat(64);
+        let b = "B".repeat(64);
+        let listing = format!("{}  WardrobeV_0.2.0_x64-setup.exe\n{} *WardrobeV_0.2.0_x64_en-US.msi\n", a, b);
+        assert_eq!(expected_sha256(&listing, "WardrobeV_0.2.0_x64-setup.exe"), Some(a));
+        assert_eq!(expected_sha256(&listing, "WardrobeV_0.2.0_x64_en-US.msi"), Some("b".repeat(64)));
+        assert_eq!(expected_sha256(&listing, "other.exe"), None);
+        assert_eq!(
+            checksums_url_for("https://github.com/Project-Irisyle/WardrobeV/releases/download/v0.2.0/x.exe").as_deref(),
+            Some("https://github.com/Project-Irisyle/WardrobeV/releases/download/v0.2.0/SHA256SUMS.txt")
+        );
     }
 }
