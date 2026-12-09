@@ -21,6 +21,7 @@ import {
   Copy,
   Eye,
   EyeOff,
+  SquareDashed,
   FileText,
   FolderOpen,
   Glasses,
@@ -56,6 +57,7 @@ import {
   unlinkSourceFile,
 } from '../lib/fixes';
 import { ContextMenuEntry } from './ContextMenu';
+import { addDummyTextures } from '../lib/drawables';
 
 interface InspectorPanelProps {
   item: ClothItem | null;
@@ -764,6 +766,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       <div className="flex flex-wrap items-center gap-0.5 px-1.5 py-1 border-t border-[#2d2d32]">
         <FooterButton icon={<Plus className="w-3.5 h-3.5" />} label="Add" onClick={() => run('add', () => addTexturesTo(fixContext, item.id))} disabled={busy !== null} />
         <FooterButton
+          icon={<SquareDashed className="w-3.5 h-3.5" />}
+          label="Dummy"
+          title="Add a dummy texture: a placeholder that keeps its letter taken in the export"
+          onClick={() => run('dummy', () => addDummyTextures(fixContext, item.id))}
+          disabled={busy !== null}
+        />
+        <FooterButton
           icon={<Trash2 className="w-3.5 h-3.5" />}
           label={selection.length > 1 ? `Remove (${selection.length})` : 'Remove'}
           danger
@@ -894,6 +903,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const general = (
     <div className="grid grid-cols-1 @3xl:grid-cols-[minmax(0,1fr)_minmax(240px,320px)] gap-3 p-3 min-h-full">
       <div className="flex flex-col gap-3 min-w-0">
+        {item.reserved && (
+          <div className="flex items-start gap-2 px-3 py-2 rounded border border-dashed border-[#52525b] bg-[#232327] text-[11px] text-[#a1a1aa]">
+            <SquareDashed className="w-4 h-4 shrink-0 text-[#a1a1aa]" />
+            <span>
+              <span className="text-[#e4e4e7] font-medium">Dummy slot.</span> An invisible placeholder that keeps #
+              {String(item.drawable_index).padStart(3, '0')} taken in the export, so the drawables after it keep their numbers.
+            </span>
+          </div>
+        )}
         {identity}
         {textureCard}
       </div>

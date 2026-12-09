@@ -91,7 +91,8 @@ struct GrzyDrawable {
 pub struct GrzyConversionResult {
     pub path: String,
     pub project: Project,
-    pub skipped_reserved: usize,
+    /// Reserved drawables, kept as dummy slots.
+    pub reserved_drawables: usize,
     pub missing_files: usize,
     pub warnings: Vec<String>,
 }
@@ -207,19 +208,21 @@ pub fn convert_grzy_project(grzy_json_path: &Path, new_root_dir: &Path) -> Resul
     fs::create_dir_all(&exports_dir).map_err(|e| e.to_string())?;
 
     let mut items = Vec::new();
-    let mut skipped_reserved = 0usize;
+    let mut reserved_drawables = 0usize;
     let mut missing_files = 0usize;
     let mut warnings = Vec::new();
 
     for addon in &grzy.addons {
         for d in &addon.drawables {
-            if d.is_reserved || d.file_path.to_ascii_lowercase().contains("reserveddrawable.ydd") {
-                skipped_reserved += 1;
-                continue;
-            }
-
             let slot = slot_from_grzy(d.type_numeric, d.is_prop, d.type_name.as_deref());
             let gender = gender_from_grzy(d.sex, d.sex_name.as_deref());
+
+            // A reserved drawable holds its slot number: keep it as a dummy slot.
+            if d.is_reserved || d.file_path.to_ascii_lowercase().contains("reserveddrawable.ydd") {
+                reserved_drawables += 1;
+                items.push(super::reserved::new_drawable(gender, slot, d.number, Some(&drawables_cache))?);
+                continue;
+            }
 
             let (ydd_path, ydd_size) = match resolve_grzy_path(save_dir, &d.file_path) {
                 Some(resolved) => {
@@ -258,6 +261,7 @@ pub fn convert_grzy_project(grzy_json_path: &Path, new_root_dir: &Path) -> Resul
                     label: None,
                     live_source: None,
                     live_baked_stamp: None,
+                    reserved: false,
                 });
             }
 
@@ -320,14 +324,15 @@ pub fn convert_grzy_project(grzy_json_path: &Path, new_root_dir: &Path) -> Resul
                 status: HealthStatus::Ready,
                 findings: Vec::new(),
                 preview_source: None,
+                reserved: false,
             };
             item.rebuild_names();
             items.push(item);
         }
     }
 
-    if skipped_reserved > 0 {
-        warnings.push(format!("Skipped {} reserved placeholder drawable(s).", skipped_reserved));
+    if reserved_drawables > 0 {
+        warnings.push(format!("Kept {} reserved drawable(s) as dummy slots.", reserved_drawables));
     }
     if missing_files > 0 {
         warnings.push(format!("{} referenced asset file(s) could not be found on disk.", missing_files));
@@ -358,7 +363,7 @@ pub fn convert_grzy_project(grzy_json_path: &Path, new_root_dir: &Path) -> Resul
     Ok(GrzyConversionResult {
         path: proj_path,
         project,
-        skipped_reserved,
+        reserved_drawables,
         missing_files,
         warnings,
     })
@@ -436,9 +441,12 @@ mod tests {
         fs::write(&json_path, grzy_json).unwrap();
 
         let res = convert_grzy_project(&json_path, &out_root).unwrap();
-        assert_eq!(res.skipped_reserved, 1);
+        assert_eq!(res.reserved_drawables, 1);
         assert_eq!(res.missing_files, 0);
-        assert_eq!(res.project.items.len(), 2);
+        assert_eq!(res.project.items.len(), 3);
+        let dummy = res.project.items.iter().find(|i| i.reserved).unwrap();
+        assert_eq!(dummy.slot, ComponentSlot::Tops);
+        assert!(dummy.textures.len() == 1 && dummy.textures[0].reserved);
 
         let heels = res.project.items.iter().find(|i| i.label == "Red Heels").unwrap();
         assert_eq!(heels.gender, PedGender::Female);

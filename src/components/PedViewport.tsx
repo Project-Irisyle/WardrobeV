@@ -199,7 +199,7 @@ export const PedViewport: React.FC<PedViewportProps> = ({
   const overrideTexRef = useRef<THREE.Texture | null>(null);
 
   // The drawable's 3D preview file (.psd / .pdn / image), reloaded whenever it is saved.
-  const liveSource = selectedItem?.preview_source ?? null;
+  const liveSource = selectedItem?.reserved ? null : selectedItem?.preview_source ?? null;
   const [liveOverride, setLiveOverride] = useState<string | null>(null);
   const [liveError, setLiveError] = useState<string | null>(null);
   useEffect(() => {
@@ -262,7 +262,7 @@ export const PedViewport: React.FC<PedViewportProps> = ({
     for (const [slotKey, sel] of Object.entries(layeredMap)) {
       if (selectedItem && slotKey === selectedItem.slot) continue;
       const item = allItems.find((i) => i.id === sel.itemId);
-      if (!item) continue;
+      if (!item || item.reserved) continue;
       if (item.slot !== slotKey) continue;
       if (item.gender !== 'unknown' && item.gender !== selectedGender) continue;
       const texIdx = Math.min(sel.textureIndex, Math.max(0, item.textures.length - 1));
@@ -686,7 +686,8 @@ export const PedViewport: React.FC<PedViewportProps> = ({
 
   // Load the clothing mesh only when the selected drawable / texture file changes.
   const selectedSlot = selectedItem?.slot;
-  const yddPath = selectedItem?.drawable_file?.path ?? null;
+  // A dummy drawable is an invisible placeholder: nothing to show.
+  const yddPath = selectedItem && !selectedItem.reserved ? selectedItem.drawable_file.path : null;
   const activeTexture = selectedItem?.textures[selectedTextureIndex] ?? selectedItem?.textures[0] ?? null;
   const ytdPath = activeTexture?.file?.path ?? null;
 
@@ -1371,6 +1372,7 @@ export const PedViewport: React.FC<PedViewportProps> = ({
           const activeSlot = selectedItem?.slot ?? null;
           const q = layerSearch.trim().toLowerCase();
           const eligibleItems = allItems.filter((item) => {
+            if (item.reserved) return false;
             if (item.gender !== 'unknown' && item.gender !== selectedGender) return false;
             if (selectedItem && item.id === selectedItem.id) return false;
             if (!q) return true;

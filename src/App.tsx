@@ -3,6 +3,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { MenuBar, Workspace } from './components/MenuBar';
 import { TattooWorkspace } from './components/TattooWorkspace';
 import { FixContext, ItemsUpdate, StaleSource, bakeSources, findStaleSources, fixAll } from './lib/fixes';
+import { addDummyDrawables } from './lib/drawables';
 import { DrawableList, FilterMode, SelectMode } from './components/DrawableList';
 import { ResizeHandle, usePaneSize } from './components/Resizable';
 import { StatusBar } from './components/StatusBar';
@@ -26,6 +27,7 @@ import { isTauri, tauriInvoke } from './lib/tauri';
 import {
   AppSettings,
   ClothItem,
+  ComponentSlot,
   ExportFormat,
   ExportRequest,
   ExportResult,
@@ -705,7 +707,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
         tauriInvoke<{
           path: string;
           project: Project;
-          skipped_reserved: number;
+          reserved_drawables: number;
           missing_files: number;
           warnings: string[];
         }>('convert_grzy_project', { grzyJsonPath, newRootDir })
@@ -1090,6 +1092,23 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     handleSelectItem(item);
   };
 
+  /** Select one drawable by id (after creating it), clearing a multi-selection. */
+  const selectById = (id: string | null | undefined) => {
+    const item = id ? itemsRef.current.find((i) => i.id === id) : null;
+    if (!item) return;
+    setSelectedIds(new Set());
+    rangeAnchorRef.current = item.id;
+    handleSelectItem(item);
+  };
+  const handleAddDummy = async (gender: PedGender, slot: ComponentSlot) => {
+    try {
+      const [id] = await addDummyDrawables(fixContext, gender, slot);
+      selectById(id);
+    } catch (err) {
+      addLog(`Could not add a dummy slot: ${String(err)}`, 'error');
+    }
+  };
+
   const handleRemoveSelected = async () => {
     const ids = selectedIds.size > 0 ? new Set(selectedIds) : selectedId ? new Set([selectedId]) : new Set<string>();
     if (ids.size === 0) return;
@@ -1230,6 +1249,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
               })
             }
             onContextMenu={openContextMenu}
+            onAddDummy={handleAddDummy}
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
             filterMode={filterMode}

@@ -142,6 +142,8 @@ export interface ClothTexture {
   live_source?: string | null;
   /** Change stamp of `live_source` when it was last baked or imported. */
   live_baked_stamp?: number | null;
+  /** A dummy texture: a placeholder that only holds its letter. */
+  reserved?: boolean;
 }
 
 export type HealthStatus = 'ready' | 'conflict' | 'warning' | 'missing_textures';
@@ -185,6 +187,8 @@ export interface ClothItem {
   findings: Finding[];
   /** A .psd / .pdn / image shown on this drawable in the 3D viewport (preview only, never exported). */
   preview_source?: string | null;
+  /** A dummy drawable: an invisible placeholder that only holds its slot number. */
+  reserved?: boolean;
 }
 
 export interface ScanSummary {

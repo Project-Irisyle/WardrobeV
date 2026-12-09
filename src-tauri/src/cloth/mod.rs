@@ -9,6 +9,7 @@ pub mod layered_image;
 pub mod optimizer;
 pub mod project_cache;
 pub mod reindexer;
+pub mod reserved;
 pub mod resource_importer;
 pub mod scanner;
 pub mod settings;

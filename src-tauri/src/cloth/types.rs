@@ -268,6 +268,13 @@ pub struct ClothTexture {
     /// `layered_image::stamp` of `live_source` when it was last baked or imported.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live_baked_stamp: Option<u64>,
+    /// A dummy texture: a placeholder that only holds its letter (see `reserved`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub reserved: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -319,6 +326,9 @@ pub struct ClothItem {
     /// selected. Preview only: never baked or exported.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview_source: Option<String>,
+    /// A dummy drawable: an invisible placeholder that only holds its slot number.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub reserved: bool,
 }
 
 pub const MAX_TEXTURES_PER_DRAWABLE: usize = 26;
@@ -580,6 +590,7 @@ pub fn test_item(path: &str, gender: PedGender, slot: ComponentSlot, index: u32,
                 label: None,
                 live_source: None,
                 live_baked_stamp: None,
+                reserved: false,
             })
             .collect(),
         first_person_path: None,
@@ -590,6 +601,7 @@ pub fn test_item(path: &str, gender: PedGender, slot: ComponentSlot, index: u32,
         status: HealthStatus::Ready,
         findings: vec![],
         preview_source: None,
+        reserved: false,
     }
 }
 

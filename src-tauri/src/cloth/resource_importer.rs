@@ -144,7 +144,8 @@ pub fn import_fivem_resource(
         resource_dir.to_path_buf()
     };
 
-    let scan = ClothScanner::scan_directory(&scan_root)?;
+    let mut scan = ClothScanner::scan_directory(&scan_root)?;
+    super::reserved::mark(&mut scan.items);
     let mut items = scan.items;
 
     // Index all .ytd files by lowercase stem so tattoo overlay XMLs can locate their textures.

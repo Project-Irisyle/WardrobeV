@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Copy, FolderOpen, Glasses, Hash, Search, Shirt, Trash2, UserPlus, Users } from 'lucide-react';
-import { ClothItem, PedGender, SLOT_INFO } from '../types/cloth';
+import { ChevronDown, ChevronRight, Copy, FolderOpen, Glasses, Hash, Search, Shirt, SquareDashed, Trash2, UserPlus, Users } from 'lucide-react';
+import { ClothItem, ComponentSlot, PedGender, SLOT_INFO } from '../types/cloth';
 import { ContextMenuEntry } from './ContextMenu';
 
 export type FilterMode = 'all' | 'conflicts' | 'warnings';
@@ -23,6 +23,8 @@ interface DrawableListProps {
   onRevealPath?: (path: string) => void;
   onChangeGender?: (item: ClothItem, gender: PedGender) => void;
   onContextMenu?: (x: number, y: number, items: ContextMenuEntry[]) => void;
+  /** Add a dummy slot at the end of a component. */
+  onAddDummy?: (gender: PedGender, slot: ComponentSlot) => void;
   searchQuery: string;
   onSearchChange: (q: string) => void;
   filterMode: FilterMode;
@@ -60,6 +62,7 @@ export const DrawableList: React.FC<DrawableListProps> = ({
   onRevealPath,
   onChangeGender,
   onContextMenu,
+  onAddDummy,
   searchQuery,
   onSearchChange,
   filterMode,
@@ -197,10 +200,22 @@ export const DrawableList: React.FC<DrawableListProps> = ({
                 {!collapsed.has(ped.gender) &&
                   ped.slots.map((s) => {
                     const key = `${ped.gender}:${s.slot}`;
+                    const nextNumber = String(Math.max(...s.items.map((i) => i.drawable_index)) + 1).padStart(3, '0');
                     return (
                       <div key={key}>
                         <button
                           onClick={() => toggle(key)}
+                          onContextMenu={(e) => {
+                            e.preventDefault();
+                            if (s.slot === 'unknown' || !onAddDummy) return;
+                            onContextMenu?.(e.clientX, e.clientY, [
+                              {
+                                label: `Add Dummy Slot (#${nextNumber})`,
+                                icon: <SquareDashed className="w-3.5 h-3.5" />,
+                                onClick: () => onAddDummy(ped.gender, s.slot),
+                              },
+                            ]);
+                          }}
                           className="w-full flex items-center gap-1 pl-5 pr-2 py-0.5 hover:bg-[#25252a] text-[#a1a1aa]"
                         >
                           {collapsed.has(key) ? <ChevronRight className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
@@ -211,7 +226,7 @@ export const DrawableList: React.FC<DrawableListProps> = ({
                           s.items.map((item) => {
                             const isActive = item.id === selectedId;
                             const isChecked = selectedIds.has(item.id);
-                            const Icon = item.slot.startsWith('prop_') ? Glasses : Shirt;
+                            const Icon = item.reserved ? SquareDashed : item.slot.startsWith('prop_') ? Glasses : Shirt;
                             return (
                               <div
                                 key={item.id}
@@ -246,7 +261,20 @@ export const DrawableList: React.FC<DrawableListProps> = ({
                                       icon: <Hash className="w-3.5 h-3.5" />,
                                       onClick: () => navigator.clipboard.writeText(item.drawable_file.joaat_hex),
                                     },
-                                    'separator',
+                                    'separator'
+                                  );
+                                  if (item.slot !== 'unknown') {
+                                    const end = String(Math.max(...s.items.map((i) => i.drawable_index)) + 1).padStart(3, '0');
+                                    if (onAddDummy) {
+                                      entries.push({
+                                        label: `Add Dummy Slot (#${end})`,
+                                        icon: <SquareDashed className="w-3.5 h-3.5" />,
+                                        onClick: () => onAddDummy(item.gender, item.slot),
+                                      });
+                                    }
+                                    entries.push('separator');
+                                  }
+                                  entries.push(
                                     {
                                       label: item.gender === 'male' ? 'Switch Ped to Female' : 'Switch Ped to Male',
                                       icon: <Users className="w-3.5 h-3.5" />,
@@ -274,7 +302,9 @@ export const DrawableList: React.FC<DrawableListProps> = ({
                                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDot(item)}`} />
                                 <Icon className="w-3 h-3 shrink-0 text-[#71717a]" />
                                 <span className="font-mono text-[11px] text-[#71717a] shrink-0">#{String(item.drawable_index).padStart(3, '0')}</span>
-                                <span className="truncate text-[11px]">{item.label || item.drawable_file.filename}</span>
+                                <span className={`truncate text-[11px] ${item.reserved ? 'italic text-[#8b8b93]' : ''}`}>
+                                  {item.reserved ? item.label || 'Dummy slot' : item.label || item.drawable_file.filename}
+                                </span>
                                 <span className="ml-auto flex items-center gap-1 shrink-0">
                                   {item.first_person_path && <span className="text-[9px] px-1 rounded bg-[#27272a] text-[#a1a1aa]">1P</span>}
                                   <span className="font-mono text-[10px] text-[#71717a]" title="Textures">

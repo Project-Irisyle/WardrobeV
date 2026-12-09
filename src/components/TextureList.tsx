@@ -346,6 +346,7 @@ export const TextureList: React.FC<TextureListProps> = ({
                   {tex.source_path && <span className="text-emerald-400/80 shrink-0">{tex.live_source ? 'Baked' : 'Optimised copy'}</span>}
                 </div>
               )}
+              {tex.reserved && <div className="text-[10px] italic text-[#8b8b93]">Dummy texture (placeholder)</div>}
             </div>
             {busyPath === tex.file.path && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#60a5fa]" />}
             <span className={`font-mono text-[10px] shrink-0 ${tex.file.is_oversized ? 'text-amber-400 font-semibold' : 'text-[#71717a]'}`}>

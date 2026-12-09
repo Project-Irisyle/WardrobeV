@@ -408,6 +408,7 @@ pub fn build_fivem_recovery_project(request: &ExportRequest, plan: &PackPlan) ->
                         label: orig_tex.and_then(|ot| ot.label.clone()),
                         live_source: orig_tex.and_then(|ot| ot.live_source.clone()),
                         live_baked_stamp: None,
+                        reserved: orig_tex.map(|ot| ot.reserved).unwrap_or(false),
                     }
                 })
                 .collect();
@@ -442,6 +443,7 @@ pub fn build_fivem_recovery_project(request: &ExportRequest, plan: &PackPlan) ->
                 status: HealthStatus::Ready,
                 findings: Vec::new(),
                 preview_source: orig.and_then(|o| o.preview_source.clone()),
+                reserved: orig.map(|o| o.reserved).unwrap_or(false),
             });
         }
     }

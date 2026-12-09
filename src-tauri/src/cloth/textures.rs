@@ -440,7 +440,7 @@ pub fn annotate(items: &mut [ClothItem]) -> Result<(), String> {
                 FindingCode::TextureNoMipmaps | FindingCode::TextureTooLarge | FindingCode::TextureUnreadable
             )
         });
-        for tex in &item.textures {
+        for tex in item.textures.iter().filter(|t| !t.reserved) {
             match by_path.get(&tex.file.path) {
                 Some(Ok(infos)) => {
                     let no_mips: Vec<&str> = infos

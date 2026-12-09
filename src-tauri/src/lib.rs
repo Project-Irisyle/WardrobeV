@@ -161,6 +161,7 @@ async fn import_fivem_resource(
 async fn scan_cloth_folder(path: String) -> Result<ScanResponse, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let mut res = ClothScanner::scan_directory(&path)?;
+        cloth::reserved::mark(&mut res.items);
         let _ = textures::annotate(&mut res.items);
         res.summary = ClothScanner::summarise(&res.items);
         Ok(res)
@@ -281,6 +282,7 @@ async fn add_drawables(paths: Vec<String>, gender: PedGender, items: Vec<ClothIt
             .into_iter()
             .filter(|i| !existing.contains(&i.id))
             .collect();
+        cloth::reserved::mark(&mut added);
         let _ = textures::annotate(&mut added);
         items.extend(added);
         refresh_status(&mut items);
@@ -312,6 +314,7 @@ async fn attach_textures(items: Vec<ClothItem>, item_id: String, paths: Vec<Stri
                 label: None,
                 live_source: None,
                 live_baked_stamp: None,
+                reserved: cloth::reserved::is_reserved_texture(path),
             });
         }
         item.rebuild_names();
@@ -323,6 +326,29 @@ async fn attach_textures(items: Vec<ClothItem>, item_id: String, paths: Vec<Stri
     })
     .await
     .map_err(|e| format!("Task failed: {}", e))?
+}
+
+/// New dummy drawables (invisible placeholders that hold a slot number) at `indices`, each
+/// with one dummy texture, written into the project's Cache/drawables.
+#[tauri::command]
+fn create_dummy_drawables(
+    gender: PedGender,
+    slot: cloth::ComponentSlot,
+    indices: Vec<u32>,
+    project_dir: Option<String>,
+) -> Result<Vec<ClothItem>, String> {
+    let cache = project_dir.map(|d| PathBuf::from(d).join("Cache").join("drawables"));
+    indices
+        .into_iter()
+        .map(|i| cloth::reserved::new_drawable(gender, slot, i, cache.as_deref()))
+        .collect()
+}
+
+/// New dummy textures (placeholders that hold a texture letter).
+#[tauri::command]
+fn create_dummy_textures(count: u32, project_dir: Option<String>) -> Result<Vec<ClothTexture>, String> {
+    let cache = project_dir.map(|d| PathBuf::from(d).join("Cache").join("drawables"));
+    (0..count.max(1)).map(|_| cloth::reserved::new_texture(cache.as_deref())).collect()
 }
 
 /// Re-check texture mipmaps / resolution for the given items.
@@ -1007,6 +1033,8 @@ pub fn run() {
             create_project_workspace,
             add_drawables,
             attach_textures,
+            create_dummy_drawables,
+            create_dummy_textures,
             annotate_items,
             optimise_texture,
             convert_texture_format,

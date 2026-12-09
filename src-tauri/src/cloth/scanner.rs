@@ -281,6 +281,7 @@ impl ClothScanner {
                     label: None,
                     live_source: None,
                     live_baked_stamp: None,
+                    reserved: false,
                 },
             }));
         }
@@ -371,6 +372,7 @@ impl ClothScanner {
                 status: HealthStatus::Ready,
                 findings,
                 preview_source: None,
+                reserved: false,
             });
         }
 
