@@ -577,11 +577,25 @@ fn calculate_joaat(input: String) -> (u32, String) {
     (joaat_hash(&input), joaat_hex(&input))
 }
 
+/// Budget reports for several texture files, with one bridge process for all the `.ytd`s.
 #[tauri::command]
-async fn analyze_texture_budget(path: String) -> Result<TextureBudgetReport, String> {
-    tauri::async_runtime::spawn_blocking(move || TextureOptimizer::analyze_budget(Path::new(&path)))
-        .await
-        .map_err(|e| format!("Analysis task failed: {}", e))?
+async fn analyze_texture_budgets(paths: Vec<String>) -> Result<Vec<TextureBudgetReport>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let ytds: Vec<String> = paths
+            .iter()
+            .filter(|p| p.to_ascii_lowercase().ends_with(".ytd"))
+            .cloned()
+            .collect();
+        let inspected = textures::inspect_many(&ytds)?;
+        let mut by_path: std::collections::HashMap<String, Result<Vec<cloth::optimizer::TextureInfo>, String>> =
+            ytds.into_iter().zip(inspected).collect();
+        paths
+            .iter()
+            .map(|p| TextureOptimizer::budget_report(Path::new(p), by_path.remove(p)))
+            .collect()
+    })
+    .await
+    .map_err(|e| format!("Analysis task failed: {}", e))?
 }
 
 #[tauri::command]
@@ -890,7 +904,7 @@ pub fn run() {
             recover_project,
             export_pack,
             calculate_joaat,
-            analyze_texture_budget,
+            analyze_texture_budgets,
             inspect_asset_file,
             get_base_ped_mesh,
             get_drawable_mesh,

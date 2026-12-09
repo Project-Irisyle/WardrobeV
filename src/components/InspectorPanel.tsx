@@ -507,9 +507,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               onClick={() =>
                 run('analyse', async () =>
                   setReports(
-                    await Promise.all(
-                      item.textures.map((t) => tauriInvoke<TextureBudgetReport>('analyze_texture_budget', { path: t.file.path }))
-                    )
+                    await tauriInvoke<TextureBudgetReport[]>('analyze_texture_budgets', {
+                      paths: item.textures.map((t) => t.file.path),
+                    })
                   )
                 )
               }

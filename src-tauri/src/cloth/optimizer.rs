@@ -75,6 +75,15 @@ impl TextureOptimizer {
     }
 
     pub fn analyze_budget(path: &Path) -> Result<TextureBudgetReport, String> {
+        Self::budget_report(path, None)
+    }
+
+    /// Budget report for one file. `inspected` is the bridge's texture list for a `.ytd`
+    /// when the caller already has it (batch analysis); otherwise the bridge is asked.
+    pub fn budget_report(
+        path: &Path,
+        inspected: Option<Result<Vec<TextureInfo>, String>>,
+    ) -> Result<TextureBudgetReport, String> {
         let filename = path
             .file_name()
             .and_then(|n| n.to_str())
@@ -89,7 +98,10 @@ impl TextureOptimizer {
             .unwrap_or_default()
             .to_ascii_lowercase();
         let textures = match ext.as_str() {
-            "ytd" => Self::inspect_ytd(path)?,
+            "ytd" => match inspected {
+                Some(r) => r?,
+                None => Self::inspect_ytd(path)?,
+            },
             "dds" => Self::inspect_dds(path).into_iter().collect(),
             _ => Vec::new(),
         };
