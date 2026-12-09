@@ -174,7 +174,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 <CheckCircle2 className="w-8 h-8 text-emerald-400" />
                 <div className="font-semibold text-white text-[13px]">You&apos;re up to date!</div>
                 <div className="text-[11px] text-[#a1a1aa]">
-                  WardrobeV <span className="font-mono text-white">v{update?.current_version ?? '0.2.1'}</span> is the latest release.
+                  WardrobeV <span className="font-mono text-white">v{update?.current_version ?? '0.2.2'}</span> is the latest release.
                 </div>
               </div>
               <div className="pt-2 border-t border-[#2d2d32] flex justify-end gap-2">

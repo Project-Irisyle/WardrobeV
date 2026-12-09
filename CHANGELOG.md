@@ -4,7 +4,7 @@ All notable changes to WardrobeV are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.2] - 2026-12-09
 
 ### Added
 
@@ -13,8 +13,15 @@ All notable changes to WardrobeV are listed here. The format follows
 
 ### Changed
 
-- **Much faster image import.** Importing a 2048 px image as BC7 took about a minute and now takes
-  under a second, with better image quality. BC3 and BC1 are faster too.
+- **Much faster texture compression.** BC7, BC3 and BC1 textures are now compressed with Intel's
+  ISPC encoder, split across all CPU cores:
+  - Importing a 2048 px image as BC7 took about a minute; it now takes under a second, with better
+    image quality.
+  - **Optimize** on a dictionary of six BC7 textures took 49 seconds; it now takes about 4.
+  - **Convert** and baking a linked PSD / PDN use the same encoder; a 2048 px BC7 texture now takes
+    a second or two.
+
+  Maps that an action doesn't change (normal, specular...) are kept exactly as they were.
 
 ## [0.2.1] - 2026-12-09
 
@@ -104,7 +111,7 @@ All notable changes to WardrobeV are listed here. The format follows
 
 - First release.
 
-[Unreleased]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.1...HEAD
+[0.2.2]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Project-Irisyle/WardrobeV/releases/tag/v0.1.0
