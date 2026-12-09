@@ -38,7 +38,7 @@
       {
         "ext": ["wvproj"],
         "name": "WardrobeV Project",
-        "description": "WardrobeV GTA V & FiveM Clothing Project",
+        "description": "WardrobeV GTA V and FiveM Clothing Project",
         "mimeType": "application/x-wardrobev-project",
         "role": "Editor"
       }
