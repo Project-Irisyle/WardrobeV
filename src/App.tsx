@@ -1274,6 +1274,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
         projectDir={projectDir}
         projectFileName={projectPath ? projectPath.split(/[\\/]/).pop() ?? null : null}
         trackCacheBinaries={appSettings.git_track_cache_binaries}
+        isDirty={isDirty}
         onClose={() => setIsGitModalOpen(false)}
         onSaveProjectFirst={handleSaveProject}
         onReloadProject={async () => {

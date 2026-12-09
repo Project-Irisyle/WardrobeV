@@ -54,6 +54,8 @@ interface GitModalProps {
   projectDir: string | null;
   projectFileName: string | null;
   trackCacheBinaries: boolean;
+  /** Unsaved in-memory edits: actions that reload the project offer to save them first. */
+  isDirty: boolean;
   onClose: () => void;
   onSaveProjectFirst: () => Promise<void>;
   onReloadProject: () => Promise<void>;
@@ -66,6 +68,7 @@ export const GitModal: React.FC<GitModalProps> = ({
   projectDir,
   projectFileName,
   trackCacheBinaries,
+  isDirty,
   onClose,
   onSaveProjectFirst,
   onReloadProject,
@@ -177,9 +180,21 @@ export const GitModal: React.FC<GitModalProps> = ({
       onLog(`Fetched Git remote (${st.ahead} ahead, ${st.behind} behind).`, 'info');
     });
 
+  /** Pull / switch / abort reload the project from disk; never drop unsaved edits silently. */
+  const saveBeforeReload = async (action: string) => {
+    if (!isDirty) return true;
+    const ok = await onConfirm(
+      'Unsaved Changes',
+      `${action} reloads the project from disk. Save your unsaved changes first?`,
+      { confirmLabel: 'Save and continue' }
+    );
+    if (ok) await onSaveProjectFirst();
+    return ok;
+  };
+
   const handlePull = () =>
     runAction('Pulling...', async () => {
-      if (!projectDir) return;
+      if (!projectDir || !(await saveBeforeReload('Pulling'))) return;
       const st = await tauriInvoke<GitStatus>('git_pull', { projectDir });
       applyStatus(st);
       if (st.has_conflicts) {
@@ -213,6 +228,7 @@ export const GitModal: React.FC<GitModalProps> = ({
   const handleSwitchBranch = (branch: string) =>
     runAction(`Switching to ${branch}...`, async () => {
       if (!projectDir || !branch || branch === status?.branch) return;
+      if (!(await saveBeforeReload('Switching branch'))) return;
       const st = await tauriInvoke<GitStatus>('git_checkout_branch', { projectDir, branch, create: false });
       applyStatus(st);
       await onReloadProject();
@@ -237,7 +253,7 @@ export const GitModal: React.FC<GitModalProps> = ({
 
   const handleAbortMerge = () =>
     runAction('Aborting merge...', async () => {
-      if (!projectDir) return;
+      if (!projectDir || !(await saveBeforeReload('Aborting the merge'))) return;
       const st = await tauriInvoke<GitStatus>('git_abort_merge', { projectDir });
       applyStatus(st);
       await onReloadProject();
