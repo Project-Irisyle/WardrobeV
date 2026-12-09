@@ -4,6 +4,13 @@ All notable changes to WardrobeV are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Type **wv** in Windows Search to find WardrobeV: the installer adds a Start menu shortcut named
+  *WV*, and Win+R → `wv` starts it too. Existing installs get these with their next update.
+
 ## [0.2.4] - 2026-12-09
 
 ### Added
@@ -150,6 +157,7 @@ All notable changes to WardrobeV are listed here. The format follows
 
 - First release.
 
+[Unreleased]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.4...HEAD
 [0.2.4]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.1...v0.2.2

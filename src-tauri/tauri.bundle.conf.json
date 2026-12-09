@@ -3,6 +3,11 @@
   "bundle": {
     "resources": {
       "../tools/rage_bridge/publish/**/*": "rage_bridge/"
+    },
+    "windows": {
+      "nsis": {
+        "installerHooks": "./windows/installer-hooks.nsh"
+      }
     }
   }
 }
