@@ -27,14 +27,19 @@ export const StatusBar: React.FC<StatusBarProps> = ({ lastLog, busy, drawableCou
         <div className="h-full w-1/3 bg-[#3b82f6] animate-[ocs-progress_1.2s_ease-in-out_infinite]" />
       </div>
     )}
-    <div className="flex items-center gap-3 px-3 py-1 text-[11px]">
+    <div className="flex items-center gap-3 px-3 py-1 text-[11px] min-w-0">
       {busy ? (
-        <span className="flex items-center gap-1.5 text-[#60a5fa] truncate">
+        <span className="flex items-center gap-1.5 text-[#60a5fa] truncate min-w-0 flex-1">
           <Loader2 className="w-3 h-3 animate-spin shrink-0" />
-          {busy}
+          <span className="truncate">{busy}</span>
         </span>
       ) : (
-        <span className={`truncate ${lastLog ? levelColour[lastLog.level] : 'text-[#71717a]'}`}>{lastLog?.message ?? 'Ready.'}</span>
+        <span
+          className={`truncate min-w-0 flex-1 ${lastLog ? levelColour[lastLog.level] : 'text-[#71717a]'}`}
+          title={lastLog?.message}
+        >
+          {lastLog?.message ?? 'Ready.'}
+        </span>
       )}
       <span className="ml-auto shrink-0 font-mono text-[10px] text-[#71717a]">
         {drawableCount} drawables · {textureCount} textures · {tattooCount} tattoos

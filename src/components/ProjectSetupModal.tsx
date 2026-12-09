@@ -118,8 +118,8 @@ export const ProjectSetupModal: React.FC<ProjectSetupModalProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-[1fr_240px]">
-          <form onSubmit={handleSubmit} className="p-4 space-y-3 border-r border-[#2d2d32]">
+        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_240px]">
+          <form onSubmit={handleSubmit} className="p-4 space-y-3 border-r border-[#2d2d32] min-w-0 overflow-hidden">
             <div className="text-[11px] font-semibold text-[#a1a1aa] uppercase tracking-wider">New Project</div>
             {error && <div className="text-[11px] text-red-300 bg-[#2a1a1c] border border-red-900/60 rounded p-2">{error}</div>}
 
@@ -174,7 +174,10 @@ export const ProjectSetupModal: React.FC<ProjectSetupModalProps> = ({
                   Browse...
                 </button>
               </div>
-              <div className="text-[10px] text-[#71717a] mt-1 font-mono truncate">
+              <div
+                className="text-[10px] text-[#71717a] mt-1 font-mono truncate max-w-full"
+                title={rootDir && cleanPack ? `${rootDir}\\${cleanPack}.wvproj` : undefined}
+              >
                 {rootDir && cleanPack ? `${rootDir}\\${cleanPack}.wvproj` : 'Creates Cache/, Exports/, and <pack>.wvproj'}
               </div>
             </div>
@@ -234,7 +237,7 @@ export const ProjectSetupModal: React.FC<ProjectSetupModalProps> = ({
             </div>
           </form>
 
-          <div className="p-4 flex flex-col bg-[#1b1b1e]">
+          <div className="p-4 flex flex-col bg-[#1b1b1e] min-w-0 overflow-hidden">
             <div className="text-[11px] font-semibold text-[#a1a1aa] uppercase tracking-wider mb-2">Open Existing</div>
             <button
               type="button"

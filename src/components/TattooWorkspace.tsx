@@ -175,7 +175,7 @@ export const TattooWorkspace: React.FC<TattooWorkspaceProps> = ({ tattoos, hasPr
           <div className="h-full flex items-center justify-center text-[#71717a]">Select or add a tattoo design.</div>
         ) : (
           <div className="max-w-3xl grid grid-cols-2 gap-5">
-            <div className="space-y-2.5">
+            <div className="space-y-2.5 min-w-0">
               <label className="block">
                 <span className="text-[11px] text-[#a1a1aa]">Name</span>
                 <input value={selected.name} onChange={(e) => patch(selected.id, { name: e.target.value })} className={`${inputCls} w-full mt-0.5`} />

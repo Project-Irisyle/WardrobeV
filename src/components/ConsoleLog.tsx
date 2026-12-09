@@ -63,12 +63,12 @@ export const ConsoleLog: React.FC<ConsoleLogProps> = ({ logs, onClearLogs, isOpe
                   : 'text-[#a1a1aa]';
 
               return (
-                <div key={log.id} className="flex items-start gap-2 leading-relaxed">
+                <div key={log.id} className="flex items-start gap-2 leading-relaxed min-w-0">
                   <span className="text-[#52525b] shrink-0">[{log.timestamp}]</span>
                   <span className={`uppercase font-semibold text-[10px] shrink-0 ${color}`}>
                     [{log.level}]
                   </span>
-                  <span className={color}>{log.message}</span>
+                  <span className={`${color} min-w-0 break-all`}>{log.message}</span>
                 </div>
               );
             })
