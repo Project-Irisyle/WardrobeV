@@ -5,6 +5,7 @@ pub mod git;
 pub mod grzy_converter;
 pub mod joaat;
 pub mod optimizer;
+pub mod project_cache;
 pub mod reindexer;
 pub mod resource_importer;
 pub mod scanner;

@@ -770,11 +770,34 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
       tattoos,
       settings,
     };
-    await tauriInvoke('save_project', { path, project });
-    cleanSnapshotRef.current = { items, tattoos, settings };
+    // Files from outside the project folder were copied into its Cache/: use the copies.
+    const moved = new Map(await tauriInvoke<[string, string][]>('save_project', { path, project }));
+    const editedMeanwhile = itemsRef.current !== items;
+    let savedItems = items;
+    let savedTattoos = tattoos;
+    if (moved.size > 0) {
+      const mv = (p: string) => moved.get(p) ?? p;
+      const relocate = (list: ClothItem[]) =>
+        list.map((i) => ({
+          ...i,
+          drawable_file: { ...i.drawable_file, path: mv(i.drawable_file.path) },
+          first_person_path: i.first_person_path ? mv(i.first_person_path) : i.first_person_path,
+          textures: i.textures.map((t) => ({
+            ...t,
+            file: { ...t.file, path: mv(t.file.path) },
+            source_path: t.source_path ? mv(t.source_path) : t.source_path,
+          })),
+        }));
+      savedTattoos = tattoos.map((t) => ({ ...t, image_path: mv(t.image_path) }));
+      setTattoos((prev) => (prev === tattoos ? savedTattoos : prev.map((t) => ({ ...t, image_path: mv(t.image_path) }))));
+      await commitItems(relocate);
+      savedItems = itemsRef.current;
+      addLog(`Copied ${moved.size} file(s) into the project's Cache folder.`, 'info');
+    }
+    cleanSnapshotRef.current = { items: savedItems, tattoos: savedTattoos, settings };
     setProjectPath(path);
     // Edits made while the file was being written are still unsaved.
-    if (itemsRef.current === items) setIsDirty(false);
+    if (!editedMeanwhile) setIsDirty(false);
     refreshAppSettings();
     addLog(`Saved ${path}`, 'success');
   };

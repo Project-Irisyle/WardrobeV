@@ -221,7 +221,7 @@ async fn convert_grzy_project(
 ) -> Result<cloth::grzy_converter::GrzyConversionResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let res = cloth::grzy_converter::convert_grzy_project(Path::new(&grzy_json_path), Path::new(&new_root_dir))?;
-        save_project(res.path.clone(), res.project.clone())?;
+        write_project(res.path.clone(), res.project.clone())?;
         Ok(res)
     })
     .await
@@ -415,16 +415,29 @@ fn create_project_workspace(
             "export_destination": safe,
         }),
     };
-    save_project(project_path.clone(), project.clone())?;
+    write_project(project_path.clone(), project.clone())?;
     Ok(CreatedProject { path: project_path, project })
 }
 
+/// Save the project. Files it uses from outside its folder are first copied into the
+/// project's Cache/; the returned `(old, new)` path pairs tell the editor to use the copies.
 #[tauri::command]
-fn save_project(path: String, project: Project) -> Result<(), String> {
+async fn save_project(path: String, project: Project) -> Result<Vec<(String, String)>, String> {
+    // Copying files into Cache/ can take a while: keep it off the main thread.
+    tauri::async_runtime::spawn_blocking(move || write_project(path, project))
+        .await
+        .map_err(|e| format!("Save task failed: {}", e))?
+}
+
+fn write_project(path: String, project: Project) -> Result<Vec<(String, String)>, String> {
     let mut project = project;
     project.version = PROJECT_VERSION;
+    let mut moved = Vec::new();
     if let Some(parent) = Path::new(&path).parent() {
         let _ = fs::create_dir_all(parent);
+        if !project.recovery_mode {
+            moved = cloth::project_cache::adopt_external_files(&mut project, parent)?;
+        }
         rewrite_project_paths(&mut project, parent, true);
     }
     let json = serde_json::to_string_pretty(&project).map_err(|e| e.to_string())?;
@@ -440,7 +453,7 @@ fn save_project(path: String, project: Project) -> Result<(), String> {
         };
         settings::record_recent(&label, &path);
     }
-    Ok(())
+    Ok(moved)
 }
 
 #[tauri::command]
@@ -533,7 +546,7 @@ fn recover_project(recovery_file: String, new_root_dir: String) -> Result<Create
     textures::check_missing_files(&mut project.items);
 
     let new_proj_path = root.join(format!("{}.wvproj", pack_name)).to_string_lossy().to_string();
-    save_project(new_proj_path.clone(), project.clone())?;
+    write_project(new_proj_path.clone(), project.clone())?;
     Ok(CreatedProject { path: new_proj_path, project })
 }
 
