@@ -38,6 +38,24 @@ fn search_upwards(start: &Path) -> Option<PathBuf> {
 }
 
 pub fn locate() -> Result<PathBuf, String> {
+    // In dev builds, prefer the workspace's newest tools/rage_bridge build so a stale copy
+    // sitting in target/debug can never shadow fresh C# builds.
+    #[cfg(debug_assertions)]
+    {
+        if let Ok(cwd) = std::env::current_dir() {
+            if let Some(found) = search_upwards(&cwd) {
+                return Ok(found);
+            }
+        }
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                if let Some(found) = search_upwards(dir) {
+                    return Ok(found);
+                }
+            }
+        }
+    }
+
     // 1. Bundled with the installed app.
     if let Some(res) = RESOURCE_DIR.get() {
         let bundled = res.join("rage_bridge").join("rage_bridge.exe");
@@ -52,7 +70,7 @@ pub fn locate() -> Result<PathBuf, String> {
             if next_to.is_file() {
                 return Ok(next_to);
             }
-            // 3. Development: walk up from target/debug to the project root.
+            // 3. Development fallback: walk up from target/release to the project root.
             if let Some(found) = search_upwards(dir) {
                 return Ok(found);
             }
