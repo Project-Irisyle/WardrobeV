@@ -48,6 +48,17 @@ pub fn target_size(width: u32, height: u32, max_dim: u32) -> (u32, u32) {
 /// Resize to `target_size`, build every mip level and compress them into a DDS file.
 pub fn encode_dds(img: &Image, max_dim: u32, format: Format) -> Result<Vec<u8>, String> {
     let (w, h) = target_size(img.width, img.height, max_dim);
+    encode_dds_sized(img, w, h, format)
+}
+
+/// Resize to `w` x `h` (powers of two), build every mip level and compress them into a DDS file.
+pub fn encode_dds_sized(img: &Image, w: u32, h: u32, format: Format) -> Result<Vec<u8>, String> {
+    if !w.is_power_of_two() || !h.is_power_of_two() {
+        return Err(format!("Texture size {}x{} is not a power of two", w, h));
+    }
+    if img.rgba.len() != (img.width * img.height * 4) as usize {
+        return Err("Bad image buffer".to_string());
+    }
     let mut level = if (w, h) == (img.width, img.height) {
         img.rgba.clone()
     } else {

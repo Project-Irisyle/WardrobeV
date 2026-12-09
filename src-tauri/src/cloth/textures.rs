@@ -98,8 +98,18 @@ pub fn optimise(path: &str, max_dim: u32, format: &str, cache_dir: Option<&Path>
         Some(dir) => unique_name_in(dir, stem, "opt", "ytd"),
         None => unique_name(stem, "ytd"),
     };
-    let out_s = out.to_string_lossy().to_string();
-    generated(op(&["optimize-ytd", path, &out_s, &max_dim.to_string(), format])?)
+    let fmt = format.trim().to_ascii_lowercase();
+    rebuild_ytd(path, &out, |t| {
+        let (mut w, mut h) = (floor_pow2(t.width), floor_pow2(t.height));
+        while max_dim > 0 && (w > max_dim || h > max_dim) {
+            w = (w / 2).max(4);
+            h = (h / 2).max(4);
+        }
+        // Normal maps stay BC5 unless another format was asked for explicitly.
+        let keep_bc5 = t.format == "D3DFMT_ATI2" && matches!(fmt.as_str(), "auto" | "bc7");
+        let format = if keep_bc5 { "bc5".to_string() } else { fmt.clone() };
+        Ok(Step::Encode { pixels: None, width: w, height: h, format })
+    })
 }
 
 /// Convert all textures in a `.ytd` to a target GTA V pixel format (bc7, bc3/dxt5, bc2/dxt3,
@@ -111,8 +121,131 @@ pub fn convert_format(path: &str, format: &str, cache_dir: Option<&Path>) -> Res
         Some(dir) => unique_name_in(dir, stem, &suffix, "ytd"),
         None => unique_name(&format!("{}_{}", stem, suffix), "ytd"),
     };
-    let out_s = out.to_string_lossy().to_string();
-    generated(op(&["convert-ytd", path, &out_s, format])?)
+    rebuild_ytd(path, &out, |t| {
+        Ok(Step::Encode { pixels: None, width: floor_pow2(t.width).max(4), height: floor_pow2(t.height).max(4), format: format.to_string() })
+    })
+}
+
+fn floor_pow2(v: u32) -> u32 {
+    if v == 0 { 1 } else { 1 << (31 - v.leading_zeros()) }
+}
+
+#[derive(Debug, Deserialize)]
+struct UnpackResponse {
+    status: String,
+    error: Option<String>,
+    #[serde(default)]
+    textures: Vec<Unpacked>,
+}
+
+/// One texture of a .ytd, as the bridge's ytd-unpack describes it.
+#[derive(Debug, Deserialize)]
+struct Unpacked {
+    name: String,
+    width: u32,
+    height: u32,
+    format: String,
+    diffuse: bool,
+    /// Mip 0 as raw RGBA8, when the bridge could decode it.
+    rgba: Option<String>,
+}
+
+/// One texture for the bridge's ytd-pack: kept from a .ytd, a ready DDS, or RGBA to encode.
+#[derive(Debug, Default, Serialize)]
+struct PackEntry {
+    name: String,
+    keep_ytd: Option<String>,
+    keep_index: usize,
+    dds: Option<String>,
+    rgba: Option<String>,
+    width: u32,
+    height: u32,
+    target_width: u32,
+    target_height: u32,
+    format: String,
+}
+
+/// What to do with one texture of a .ytd being rebuilt.
+enum Step {
+    Keep,
+    /// Encode at `width` x `height` (powers of two) in `format`, from `pixels` or, when
+    /// None, from the texture's own decoded pixels.
+    Encode { pixels: Option<super::layered_image::Image>, width: u32, height: u32, format: String },
+}
+
+/// Rebuild a .ytd into `out`, deciding per texture with `plan`. BC7 / BC3 / BC1 are
+/// compressed here (fast_dds); other formats are encoded by the bridge, and kept textures
+/// are copied from `input` unchanged.
+fn rebuild_ytd(input: &str, out: &Path, mut plan: impl FnMut(&Unpacked) -> Result<Step, String>) -> Result<GeneratedTexture, String> {
+    let dir = unique_name("ytd_work", "dir");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let result = (|| {
+        let dir_s = dir.to_string_lossy().to_string();
+        let unpacked: UnpackResponse = bridge::run(&["ytd-unpack", input, &dir_s])?;
+        if unpacked.status != "ok" {
+            return Err(unpacked.error.unwrap_or_else(|| "Could not read the texture dictionary".to_string()));
+        }
+        if unpacked.textures.is_empty() {
+            return Err("Texture dictionary is empty".to_string());
+        }
+        let mut entries = Vec::with_capacity(unpacked.textures.len());
+        for (i, t) in unpacked.textures.iter().enumerate() {
+            let mut entry = PackEntry { name: t.name.clone(), ..Default::default() };
+            match plan(t)? {
+                Step::Keep => {
+                    entry.keep_ytd = Some(input.to_string());
+                    entry.keep_index = i;
+                }
+                Step::Encode { pixels, width, height, format } => {
+                    let img = match pixels {
+                        Some(img) => img,
+                        None => {
+                            let path = t.rgba.as_ref().ok_or_else(|| format!("Cannot decode texture '{}' ({})", t.name, t.format))?;
+                            let rgba = fs::read(path).map_err(|e| e.to_string())?;
+                            super::layered_image::Image { width: t.width, height: t.height, rgba }
+                        }
+                    };
+                    match super::fast_dds::Format::from_hint(&format) {
+                        Some(fast) => {
+                            let dds = dir.join(format!("{}.dds", i));
+                            fs::write(&dds, super::fast_dds::encode_dds_sized(&img, width, height, fast)?).map_err(|e| e.to_string())?;
+                            entry.dds = Some(dds.to_string_lossy().to_string());
+                        }
+                        None => {
+                            let raw = dir.join(format!("{}_src.rgba", i));
+                            fs::write(&raw, &img.rgba).map_err(|e| e.to_string())?;
+                            entry.rgba = Some(raw.to_string_lossy().to_string());
+                            (entry.width, entry.height) = (img.width, img.height);
+                            (entry.target_width, entry.target_height) = (width, height);
+                            entry.format = format;
+                        }
+                    }
+                }
+            }
+            entries.push(entry);
+        }
+        let list = dir.join("pack.json");
+        fs::write(&list, serde_json::to_vec(&entries).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        let (out_s, list_s) = (out.to_string_lossy().to_string(), list.to_string_lossy().to_string());
+        generated(op(&["ytd-pack", &out_s, &list_s])?)
+    })();
+    let _ = fs::remove_dir_all(&dir);
+    result
+}
+
+/// A new single-texture .ytd from decoded pixels, fitted to power-of-two sizes of at most
+/// `max_dim`. BC7 / BC3 / BC1 are compressed here; other formats by the bridge.
+fn ytd_from_image(img: &super::layered_image::Image, name: &str, max_dim: u32, format: &str, out: &str) -> Result<GeneratedTexture, String> {
+    let max_s = max_dim.to_string();
+    let (tmp, data) = match super::fast_dds::Format::from_hint(format) {
+        Some(fast) => (unique_name(name, "dds"), super::fast_dds::encode_dds(img, max_dim, fast)?),
+        None => (unique_name(name, "png"), super::layered_image::encode_png(img)?),
+    };
+    fs::write(&tmp, data).map_err(|e| e.to_string())?;
+    let tmp_s = tmp.to_string_lossy().to_string();
+    let result = op(&["image-to-ytd", &tmp_s, out, name, format, &max_s]);
+    let _ = fs::remove_file(&tmp);
+    generated(result?)
 }
 
 /// Decode the diffuse texture of a .ytd (or read an image file, including TGA) as a data URL.
@@ -161,9 +294,9 @@ pub fn import_image(path: &str, max_dim: u32, format: &str, cache_dir: Option<&P
     let bridge = |input: &str| -> Result<GeneratedTexture, String> {
         generated(op(&["image-to-ytd", input, &out_s, stem, format, &max_s])?)
     };
-    let Some(fast) = super::fast_dds::Format::from_hint(format) else {
+    if super::fast_dds::Format::from_hint(format).is_none() {
         return bridge(path);
-    };
+    }
 
     let is_dds = path.to_ascii_lowercase().ends_with(".dds");
     let img = if is_dds {
@@ -190,12 +323,7 @@ pub fn import_image(path: &str, max_dim: u32, format: &str, cache_dir: Option<&P
         }
     };
 
-    let dds = super::fast_dds::encode_dds(&img, max_dim, fast)?;
-    let tmp = unique_name(stem, "dds");
-    fs::write(&tmp, dds).map_err(|e| e.to_string())?;
-    let result = bridge(&tmp.to_string_lossy());
-    let _ = fs::remove_file(&tmp);
-    result
+    ytd_from_image(&img, stem, max_dim, format, &out_s)
 }
 
 fn decode_image(path: &str) -> Result<super::layered_image::Image, String> {
@@ -213,9 +341,6 @@ pub fn bake_layered_image(
     cache_dir: Option<&Path>,
 ) -> Result<GeneratedTexture, String> {
     let img = super::layered_image::decode_file(Path::new(source))?;
-    let png = super::layered_image::encode_png(&img)?;
-    let png_path = unique_name("live", "png");
-    fs::write(&png_path, png).map_err(|e| e.to_string())?;
 
     let base = original_ytd.unwrap_or(source);
     let stem = Path::new(base).file_stem().and_then(|s| s.to_str()).unwrap_or("texture");
@@ -223,13 +348,29 @@ pub fn bake_layered_image(
         Some(dir) => unique_name_in(dir, stem, "live", "ytd"),
         None => unique_name(&format!("{}_live", stem), "ytd"),
     };
-    let (png_s, out_s) = (png_path.to_string_lossy().to_string(), out.to_string_lossy().to_string());
-    let result = match original_ytd.filter(|p| p.to_ascii_lowercase().ends_with(".ytd") && Path::new(p).is_file()) {
-        Some(ytd) => op(&["replace-ytd-texture", ytd, &png_s, &out_s, "0", format]),
-        None => op(&["image-to-ytd", &png_s, &out_s, "diffuse", format, &MAX_RECOMMENDED_DIM.to_string()]),
-    };
-    let _ = fs::remove_file(&png_path);
-    generated(result?)
+    let out_s = out.to_string_lossy().to_string();
+    let mut image = Some(img);
+    if let Some(ytd) = original_ytd.filter(|p| p.to_ascii_lowercase().ends_with(".ytd") && Path::new(p).is_file()) {
+        // Replace the diffuse texture at its current size limit; keep every other map as it is.
+        let result = rebuild_ytd(ytd, &out, |t| match (t.diffuse, image.take()) {
+            (true, Some(img)) => {
+                let (width, height) = super::fast_dds::target_size(img.width, img.height, t.width.max(t.height).max(4));
+                Ok(Step::Encode { pixels: Some(img), width, height, format: format.to_string() })
+            }
+            (_, img) => {
+                image = img;
+                Ok(Step::Keep)
+            }
+        });
+        match (result, image.is_some()) {
+            (Ok(baked), false) => return Ok(baked),
+            (Err(e), false) => return Err(e),
+            // No texture to replace (an empty dictionary): build a new one instead.
+            _ => {}
+        }
+    }
+    let img = image.ok_or("The image was already used")?;
+    ytd_from_image(&img, "diffuse", MAX_RECOMMENDED_DIM, format, &out_s)
 }
 
 pub fn inspect(path: &str) -> Result<Vec<TextureInfo>, String> {
