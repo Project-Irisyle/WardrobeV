@@ -380,6 +380,44 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     }
   };
 
+  const handleImportResource = async () => {
+    if (!requireProject()) return;
+    const path = await handleBrowseFolder();
+    if (!path?.trim()) return;
+    addLog(`Importing FiveM resource '${path}'...`, 'info');
+    try {
+      const res = await withBusy('Importing FiveM resource into project Cache...', () =>
+        tauriInvoke<{
+          resource_name: string;
+          items: ClothItem[];
+          tattoos: Tattoo[];
+          orphaned_textures_count: number;
+          warnings: string[];
+        }>('import_fivem_resource', {
+          resourceDir: path.trim(),
+          projectDir,
+          copyIntoCache: true,
+        })
+      );
+      const known = new Set(items.map((i) => i.id));
+      const fresh = res.items.filter((i) => !known.has(i.id));
+      const merged =
+        items.length === 0 ? res.items : await tauriInvoke<ClothItem[]>('refresh_items', { items: [...items, ...fresh] });
+      setItems(merged);
+      if (res.tattoos.length > 0) {
+        setTattoos((prev) => [...prev, ...res.tattoos]);
+      }
+      if (fresh[0] ?? res.items[0]) setSelectedId((fresh[0] ?? res.items[0]).id);
+      addLog(
+        `Imported resource '${res.resource_name}': ${res.items.length} drawable(s), ${res.tattoos.length} tattoo(s).`,
+        'success'
+      );
+      res.warnings.forEach((w) => addLog(w, 'warn'));
+    } catch (err) {
+      addLog(`Resource import failed: ${String(err)}`, 'error');
+    }
+  };
+
   const handleBrowseFolder = async (): Promise<string | null> => {
     try {
       return await tauriInvoke<string | null>('select_folder');
@@ -803,6 +841,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
         onSaveProject={handleSaveProject}
         onSaveProjectAs={handleSaveProjectAs}
         onOpenFolder={handleOpenFolder}
+        onImportResource={handleImportResource}
         onAddDrawables={handleAddDrawables}
         onAutoReindex={handleAutoReindex}
         onValidate={handleValidate}

@@ -4,6 +4,7 @@ pub mod game_extractor;
 pub mod joaat;
 pub mod optimizer;
 pub mod reindexer;
+pub mod resource_importer;
 pub mod scanner;
 pub mod settings;
 pub mod textures;

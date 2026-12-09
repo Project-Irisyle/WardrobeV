@@ -26,6 +26,7 @@ interface MenuBarProps {
   onSaveProject: () => void;
   onSaveProjectAs: () => void;
   onOpenFolder: () => void;
+  onImportResource: () => void;
   onAddDrawables: (gender: 'male' | 'female') => void;
   onAutoReindex: () => void;
   onValidate: () => void;
@@ -62,6 +63,7 @@ export const MenuBar: React.FC<MenuBarProps> = (p) => {
         { label: 'Save Project As...', shortcut: 'Ctrl+Shift+S', onClick: p.onSaveProjectAs },
         'separator',
         { label: 'Import Folder...', shortcut: 'Ctrl+O', onClick: p.onOpenFolder, disabled: !p.hasProject },
+        { label: 'Import FiveM Resource...', onClick: p.onImportResource, disabled: !p.hasProject },
         { label: 'Add Male Drawables...', onClick: () => p.onAddDrawables('male'), disabled: !p.hasProject },
         { label: 'Add Female Drawables...', onClick: () => p.onAddDrawables('female'), disabled: !p.hasProject },
         'separator',

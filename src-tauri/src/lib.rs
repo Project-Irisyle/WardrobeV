@@ -83,6 +83,23 @@ async fn extract_base_game_assets(custom_path: Option<String>) -> Result<String,
     .map_err(|e| format!("Failed to run extraction task: {}", e))?
 }
 
+#[tauri::command]
+async fn import_fivem_resource(
+    resource_dir: String,
+    project_dir: Option<String>,
+    copy_into_cache: bool,
+) -> Result<cloth::resource_importer::ResourceImportResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        cloth::resource_importer::import_fivem_resource(
+            Path::new(&resource_dir),
+            project_dir.as_deref().map(Path::new),
+            copy_into_cache,
+        )
+    })
+    .await
+    .map_err(|e| format!("Resource import task failed: {}", e))?
+}
+
 /// Scan a folder, then (best effort) check every texture's mipmaps and resolution.
 #[tauri::command]
 async fn scan_cloth_folder(path: String) -> Result<ScanResponse, String> {
@@ -613,6 +630,7 @@ pub fn run() {
             check_game_installation,
             extract_base_game_assets,
             scan_cloth_folder,
+            import_fivem_resource,
             auto_resolve_conflicts,
             refresh_items,
             pick_files,
