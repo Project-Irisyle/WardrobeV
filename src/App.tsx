@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect, useRef } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { MenuBar, Workspace } from './components/MenuBar';
 import { TattooWorkspace } from './components/TattooWorkspace';
-import { FixContext, ItemsUpdate, StaleSource, bakeSources, findStaleSources, fixAll } from './lib/fixes';
+import { FixContext, ItemsUpdate, StaleSource, bakeSources, findStaleSources, fixAll, setPreviewSource } from './lib/fixes';
 import { addDummyDrawables, duplicateDrawable, reorderDrawables } from './lib/drawables';
 import { DrawableList, FilterMode, SelectMode } from './components/DrawableList';
 import { ResizeHandle, usePaneSize } from './components/Resizable';
@@ -324,6 +324,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
   };
 
   // Push current selection & layers to the pop-out window whenever they change, and answer its messages.
+  const handleSetPreviewSourceRef = useRef<(itemId: string, path: string | null) => void>(() => {});
   const syncRef = useRef({
     gender: selectedGender,
     item: selectedItem,
@@ -364,6 +365,8 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
         if (syncRef.current.item && syncRef.current.item.gender !== data.gender) setSelectedId(null);
       } else if (data.type === 'LAYERS_CHANGED' && data.layeredItems) {
         setLayeredItems(data.layeredItems);
+      } else if (data.type === 'SET_PREVIEW_SOURCE' && typeof data.itemId === 'string') {
+        handleSetPreviewSourceRef.current(data.itemId, data.path ?? null);
       } else if (data.type === 'DOCK_BACK' || data.type === 'POPOUT_CLOSED') {
         setIs3DPreviewPoppedOut(false);
         setIs3DPreviewOpen(true);
@@ -1115,6 +1118,9 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
       addLog(`Could not add a dummy slot: ${String(err)}`, 'error');
     }
   };
+  const handleSetPreviewSource = (itemId: string, path: string | null) =>
+    setPreviewSource(fixContextRef.current, itemId, path).catch((err) => addLog(String(err), 'error'));
+  handleSetPreviewSourceRef.current = handleSetPreviewSource;
   const handleReorder = (orderedIds: string[]) =>
     reorderDrawables(fixContext, orderedIds).catch((err) => addLog(`Could not reorder: ${String(err)}`, 'error'));
 
@@ -1313,6 +1319,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
                 allItems={items}
                 layeredItems={layeredItems}
                 onLayeredItemsChange={setLayeredItems}
+                onSetPreviewSource={handleSetPreviewSource}
               />
             </div>
           </>
@@ -1333,6 +1340,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
           allItems={items}
           layeredItems={layeredItems}
           onLayeredItemsChange={setLayeredItems}
+          onSetPreviewSource={handleSetPreviewSource}
         />
       )}
 

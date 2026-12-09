@@ -18,6 +18,7 @@ import {
   Search,
   Check,
   Trash2,
+  EyeOff,
 } from 'lucide-react';
 
 export interface LayeredSelection {
@@ -50,6 +51,8 @@ interface PedViewportProps {
   /** Controlled layered drawables keyed by ComponentSlot (one per slot). */
   layeredItems?: Record<string, LayeredSelection>;
   onLayeredItemsChange?: (next: Record<string, LayeredSelection>) => void;
+  /** Set (or with null, stop) a drawable's 3D preview file, e.g. for a layered drawable. */
+  onSetPreviewSource?: (itemId: string, path: string | null) => void;
 }
 
 interface MeshPart {
@@ -166,6 +169,52 @@ function applyMaterialAlpha(
   mat.needsUpdate = true;
 }
 
+type PreviewState = { url: string | null; error: string | null };
+
+/**
+ * Preview images (PNG data URLs) of .psd / .pdn / image files, reloaded whenever a file is
+ * saved. A file that fails to decode keeps its last image and is retried on its next save.
+ */
+function usePreviewFiles(paths: string[]): Record<string, PreviewState> {
+  const key = [...new Set(paths)].sort().join('\n');
+  const [state, setState] = useState<Record<string, PreviewState>>({});
+  useEffect(() => {
+    const list = key ? key.split('\n') : [];
+    setState((prev) => Object.fromEntries(list.filter((p) => prev[p]).map((p) => [p, prev[p]])));
+    if (list.length === 0) return;
+    let alive = true;
+    let loading = false;
+    const last = new Map<string, number>();
+    const tick = async () => {
+      if (loading) return;
+      loading = true;
+      try {
+        for (const path of list) {
+          try {
+            const stamp = await tauriInvoke<number>('source_file_stamp', { path });
+            if (last.get(path) === stamp) continue;
+            last.set(path, stamp);
+            const url = await tauriInvoke<string>('source_file_preview', { path, maxDim: 2048 });
+            if (alive) setState((prev) => ({ ...prev, [path]: { url, error: null } }));
+          } catch (err) {
+            if (alive) setState((prev) => ({ ...prev, [path]: { url: prev[path]?.url ?? null, error: String(err) } }));
+          }
+          if (!alive) return;
+        }
+      } finally {
+        loading = false;
+      }
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [key]);
+  return state;
+}
+
 export const PedViewport: React.FC<PedViewportProps> = ({
   selectedItem,
   selectedTextureIndex = 0,
@@ -180,6 +229,7 @@ export const PedViewport: React.FC<PedViewportProps> = ({
   allItems = [],
   layeredItems: controlledLayers,
   onLayeredItemsChange,
+  onSetPreviewSource,
 }) => {
   // Canvas container ref (DOM element specifically for Three.js canvas, has NO React children)
   const canvasMountRef = useRef<HTMLDivElement>(null);
@@ -197,43 +247,9 @@ export const PedViewport: React.FC<PedViewportProps> = ({
   const baseNormalsRef = useRef<Map<string, THREE.Texture>>(new Map());
   // Live-preview texture (painted over the clothing mesh when set).
   const overrideTexRef = useRef<THREE.Texture | null>(null);
+  // Preview-file textures of layered drawables, by item id.
+  const layerPreviewTexRef = useRef<Map<string, { url: string; tex: THREE.Texture }>>(new Map());
 
-  // The drawable's 3D preview file (.psd / .pdn / image), reloaded whenever it is saved.
-  const liveSource = selectedItem?.reserved ? null : selectedItem?.preview_source ?? null;
-  const [liveOverride, setLiveOverride] = useState<string | null>(null);
-  const [liveError, setLiveError] = useState<string | null>(null);
-  useEffect(() => {
-    setLiveOverride(null);
-    setLiveError(null);
-    if (!liveSource) return;
-    let alive = true;
-    let last: number | null = null;
-    let loading = false;
-    const tick = async () => {
-      if (loading) return;
-      loading = true;
-      try {
-        const stamp = await tauriInvoke<number>('source_file_stamp', { path: liveSource });
-        if (stamp === last) return;
-        last = stamp; // a file that fails to decode is retried on its next save
-        const url = await tauriInvoke<string>('source_file_preview', { path: liveSource, maxDim: 2048 });
-        if (!alive) return;
-        setLiveOverride(url);
-        setLiveError(null);
-      } catch (err) {
-        if (alive) setLiveError(String(err));
-      } finally {
-        loading = false;
-      }
-    };
-    tick();
-    const timer = setInterval(tick, 1000);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
-  }, [liveSource]);
-  const clothingTextureOverride = explicitOverride ?? liveOverride;
   // Group holding active clothing meshes
   const clothingGroupRef = useRef<THREE.Group>(new THREE.Group());
   const clothingTexturesRef = useRef<Map<number, THREE.Texture>>(new Map());
@@ -242,6 +258,23 @@ export const PedViewport: React.FC<PedViewportProps> = ({
   const extraGroupRef = useRef<THREE.Group>(new THREE.Group());
   const extraTexturesRef = useRef<Map<number, THREE.Texture>>(new Map());
   const extraNormalsRef = useRef<Map<number, THREE.Texture>>(new Map());
+  /** Paint each layered mesh with its drawable's preview file, or its own texture. */
+  const applyLayerMaps = (showTextures = displayRef.current.showTextures) => {
+    extraGroupRef.current.children.forEach((child, idx) => {
+      const mesh = child as THREE.Mesh;
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      if (!mat) return;
+      const clothTex = layerPreviewTexRef.current.get(mesh.userData.layerItemId)?.tex ?? extraTexturesRef.current.get(idx) ?? null;
+      if (showTextures && clothTex) {
+        mat.map = clothTex;
+        mat.color.set(0xffffff);
+      } else {
+        mat.map = null;
+        mat.color.set(0x6366f1);
+      }
+      applyMaterialAlpha(mat, mesh, clothTex, showTextures, Boolean(mesh.userData.isDecal));
+    });
+  };
 
   // Multi-drawable outfit layer state (falls back to internal state if uncontrolled)
   const [internalLayers, setInternalLayers] = useState<Record<string, LayeredSelection>>({});
@@ -286,6 +319,24 @@ export const PedViewport: React.FC<PedViewportProps> = ({
         .join('|'),
     [effectiveLayers]
   );
+
+  // 3D preview files: the active drawable's, and each layered drawable's own.
+  const liveSource = selectedItem?.reserved ? null : selectedItem?.preview_source ?? null;
+  const previews = usePreviewFiles(
+    [liveSource, ...effectiveLayers.map((l) => l.item.preview_source)].filter((p): p is string => Boolean(p))
+  );
+  const liveOverride = liveSource ? previews[liveSource]?.url ?? null : null;
+  const liveError = liveSource ? previews[liveSource]?.error ?? null : null;
+  const clothingTextureOverride = explicitOverride ?? liveOverride;
+  /** Preview image per layered drawable id. */
+  const layerPreviewUrls = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const l of effectiveLayers) {
+      const url = l.item.preview_source ? previews[l.item.preview_source]?.url : null;
+      if (url) out[l.item.id] = url;
+    }
+    return out;
+  }, [effectiveLayers, previews]);
 
   // Interaction State
   const [isRotating, setIsRotating] = useState(false);
@@ -857,7 +908,7 @@ export const PedViewport: React.FC<PedViewportProps> = ({
               yddPath: lydd,
               ytdPath: lytd,
             });
-            return { slot: layer.slot, response };
+            return { slot: layer.slot, itemId: layer.item.id, response };
           } catch (err) {
             console.warn('[PedViewport] Failed to load layered mesh:', lydd, err);
             return null;
@@ -872,7 +923,7 @@ export const PedViewport: React.FC<PedViewportProps> = ({
 
       for (const entry of results) {
         if (!entry) continue;
-        const { slot: layerSlot, response } = entry;
+        const { slot: layerSlot, itemId: layerItemId, response } = entry;
         if (!response || response.status !== 'ok' || !response.parts) continue;
         const isDecal = layerSlot === 'decals';
         for (const part of response.parts) {
@@ -903,6 +954,7 @@ export const PedViewport: React.FC<PedViewportProps> = ({
 
           const mesh = new THREE.Mesh(geo, mat);
           mesh.userData.isDecal = isDecal;
+          mesh.userData.layerItemId = layerItemId;
           mesh.castShadow = !isDecal;
           mesh.receiveShadow = true;
 
@@ -943,6 +995,7 @@ export const PedViewport: React.FC<PedViewportProps> = ({
         }
       }
 
+      applyLayerMaps();
       updateBaseMeshVisibility(displayRef.current.slots);
     })();
 
@@ -1002,22 +1055,45 @@ export const PedViewport: React.FC<PedViewportProps> = ({
       }
     });
 
-    extraGroupRef.current.children.forEach((child, idx) => {
-      const mesh = child as THREE.Mesh;
-      const mat = mesh.material as THREE.MeshStandardMaterial;
-      if (mat) {
-        const clothTex = extraTexturesRef.current.get(idx) ?? null;
-        if (showTextures && clothTex) {
-          mat.map = clothTex;
-          mat.color.set(0xffffff);
-        } else {
-          mat.map = null;
-          mat.color.set(0x6366f1);
-        }
-        applyMaterialAlpha(mat, mesh, clothTex, showTextures, Boolean(mesh.userData.isDecal));
-      }
-    });
+    applyLayerMaps(showTextures);
   }, [showTextures, selectedGender]);
+
+  // Layered drawables' preview files, painted over their own textures.
+  useEffect(() => {
+    const cache = layerPreviewTexRef.current;
+    let cancelled = false;
+    for (const [id, entry] of [...cache]) {
+      if (layerPreviewUrls[id] !== entry.url) {
+        entry.tex.dispose();
+        cache.delete(id);
+      }
+    }
+    applyLayerMaps();
+    const loader = new THREE.TextureLoader();
+    for (const [id, url] of Object.entries(layerPreviewUrls)) {
+      if (cache.has(id)) continue;
+      loader.load(url, (tex) => {
+        if (cancelled || layerPreviewUrls[id] !== url) return tex.dispose();
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        cache.get(id)?.tex.dispose();
+        cache.set(id, { url, tex });
+        applyLayerMaps();
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layerPreviewUrls]);
+  useEffect(
+    () => () => {
+      layerPreviewTexRef.current.forEach((e) => e.tex.dispose());
+      layerPreviewTexRef.current.clear();
+    },
+    []
+  );
 
   // Preview file: swap the clothing texture without reloading the mesh.
   useEffect(() => {
@@ -1403,6 +1479,11 @@ export const PedViewport: React.FC<PedViewportProps> = ({
             setLayeredMap({ ...layeredMap, [slot]: { ...cur, textureIndex } });
           };
 
+          const pickLayerPreview = async (item: ClothItem) => {
+            const [path] = await tauriInvoke<string[]>('pick_files', { kind: 'source' });
+            if (path) onSetPreviewSource?.(item.id, path);
+          };
+
           const removeSlot = (slot: string) => {
             const next = { ...layeredMap };
             delete next[slot];
@@ -1458,8 +1539,11 @@ export const PedViewport: React.FC<PedViewportProps> = ({
                   <div className="text-[10px] text-[#71717a]">No active drawable selected.</div>
                 )}
 
-                {effectiveLayers.map(({ slot, item, textureIndex }) => (
-                  <div key={slot} className="flex items-center justify-between gap-1.5 text-[10px] bg-[#222227] rounded px-1.5 py-1 border border-[#32323a]">
+                {effectiveLayers.map(({ slot, item, textureIndex }) => {
+                  const preview = item.preview_source ? previews[item.preview_source] : null;
+                  return (
+                  <div key={slot} className="text-[10px] bg-[#222227] rounded px-1.5 py-1 border border-[#32323a]">
+                  <div className="flex items-center justify-between gap-1.5">
                     <div className="flex items-center gap-1.5 min-w-0 flex-1">
                       <span className="px-1.5 py-0.5 rounded bg-indigo-500/25 border border-indigo-400/40 text-indigo-200 font-mono shrink-0">
                         {SLOT_CODE_MAP[slot] ?? slot}
@@ -1483,6 +1567,24 @@ export const PedViewport: React.FC<PedViewportProps> = ({
                           ))}
                         </select>
                       )}
+                      {onSetPreviewSource && (
+                        <button
+                          onClick={() => pickLayerPreview(item)}
+                          className={`p-0.5 rounded hover:bg-[#2d2d33] ${item.preview_source ? 'text-sky-400 hover:text-sky-300' : 'text-[#a1a1aa] hover:text-white'}`}
+                          title={item.preview_source ? 'Preview a different PSD / PDN / image on this layer' : 'Preview a PSD / PDN / image on this layer (updates on every save)'}
+                        >
+                          <Eye className="w-3 h-3" />
+                        </button>
+                      )}
+                      {onSetPreviewSource && item.preview_source && (
+                        <button
+                          onClick={() => onSetPreviewSource(item.id, null)}
+                          className="p-0.5 rounded text-[#a1a1aa] hover:text-white hover:bg-[#2d2d33]"
+                          title="Stop the preview on this layer"
+                        >
+                          <EyeOff className="w-3 h-3" />
+                        </button>
+                      )}
                       <button
                         onClick={() => removeSlot(slot)}
                         className="p-0.5 rounded text-[#a1a1aa] hover:text-red-300 hover:bg-red-900/40"
@@ -1492,7 +1594,17 @@ export const PedViewport: React.FC<PedViewportProps> = ({
                       </button>
                     </div>
                   </div>
-                ))}
+                  {item.preview_source && (
+                    <div
+                      className={`mt-0.5 truncate ${preview?.error ? 'text-red-400' : 'text-sky-400'}`}
+                      title={preview?.error ?? item.preview_source}
+                    >
+                      {preview?.error ? 'Preview file error' : `Preview: ${item.preview_source.split(/[\\/]/).pop()}`}
+                    </div>
+                  )}
+                  </div>
+                  );
+                })}
               </div>
 
               {/* Search Input */}

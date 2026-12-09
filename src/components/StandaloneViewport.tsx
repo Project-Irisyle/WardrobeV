@@ -66,6 +66,13 @@ export const StandaloneViewport: React.FC = () => {
     channel.close();
   };
 
+  // The project lives in the main window: ask it to set the preview file.
+  const handleSetPreviewSource = (itemId: string, path: string | null) => {
+    const channel = new BroadcastChannel('opencloth_viewport_sync');
+    channel.postMessage({ type: 'SET_PREVIEW_SOURCE', itemId, path });
+    channel.close();
+  };
+
   const handleDockBack = async () => {
     const channel = new BroadcastChannel('opencloth_viewport_sync');
     channel.postMessage({ type: 'DOCK_BACK' });
@@ -91,6 +98,7 @@ export const StandaloneViewport: React.FC = () => {
         allItems={allItems}
         layeredItems={layeredItems}
         onLayeredItemsChange={handleLayeredItemsChange}
+        onSetPreviewSource={handleSetPreviewSource}
       />
     </div>
   );
