@@ -141,6 +141,22 @@ pub fn to_data_url(path: &str) -> Result<String, String> {
     Ok(format!("data:{};base64,{}", mime, base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
+/// Image files that can be imported as textures (converted to a .ytd).
+pub const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "dds", "tga", "bmp"];
+
+/// Build a single-texture .ytd from a PNG / JPG / DDS / TGA / BMP. The image is fitted to
+/// power-of-two sizes of at most `max_dim` and encoded as `format` with mipmaps; a DDS that
+/// is already game-ready is kept as it is. Writes `<stem>.ytd` into `cache_dir` when given.
+pub fn import_image(path: &str, max_dim: u32, format: &str, cache_dir: Option<&Path>) -> Result<GeneratedTexture, String> {
+    let stem = Path::new(path).file_stem().and_then(|s| s.to_str()).unwrap_or("texture");
+    let out = match cache_dir {
+        Some(dir) => unique_name_in(dir, stem, "", "ytd"),
+        None => unique_name(stem, "ytd"),
+    };
+    let out_s = out.to_string_lossy().to_string();
+    generated(op(&["image-to-ytd", path, &out_s, stem, format, &max_dim.to_string()])?)
+}
+
 /// Bake a PSD / PDN live source into a new .ytd. With an existing `.ytd` to replace, its
 /// texture name, compression family, size limit and secondary maps (normal, specular...)
 /// are kept; otherwise a new diffuse dictionary is built.

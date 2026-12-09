@@ -431,7 +431,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     const entries: ContextMenuEntry[] = [
       { label: 'Rename (F2)', icon: <Pencil className="w-3.5 h-3.5" />, onClick: () => setRenamingTex(i) },
       {
-        label: `Replace ${tex.texture_letter.toUpperCase()} with Another .ytd...`,
+        label: `Replace ${tex.texture_letter.toUpperCase()}...`,
         icon: <Replace className="w-3.5 h-3.5" />,
         disabled: busy !== null,
         onClick: () => replace(tex.file.path),

@@ -3,6 +3,7 @@ import { ImageOff, Loader2 } from 'lucide-react';
 import { ClothTexture } from '../types/cloth';
 import { getThumbnail } from '../lib/thumbnails';
 import { useFileDrag } from '../lib/fileDrop';
+import { isTextureFile } from '../lib/fixes';
 
 export const formatSize = (bytes: number) => {
   const mb = bytes / (1024 * 1024);
@@ -41,12 +42,13 @@ const Thumb: React.FC<{ tex: ClothTexture }> = ({ tex }) => {
 export type TextureDrop = { kind: 'replace' | 'live' | 'add'; label: string; paths: string[] };
 
 export function textureDropAction(paths: string[], row: ClothTexture | null): TextureDrop | null {
-  const ytds = paths.filter((p) => /\.ytd$/i.test(p));
+  const textures = paths.filter(isTextureFile);
   const layered = paths.filter((p) => /\.(psd|psb|pdn)$/i.test(p));
   const letter = row?.texture_letter.toUpperCase();
-  if (row && paths.length === 1 && ytds.length === 1) return { kind: 'replace', label: `Replace ${letter}`, paths: ytds };
+  if (row && paths.length === 1 && textures.length === 1) return { kind: 'replace', label: `Replace ${letter}`, paths: textures };
   if (row && paths.length === 1 && layered.length === 1) return { kind: 'live', label: `Live preview on ${letter}`, paths: layered };
-  if (ytds.length > 0) return { kind: 'add', label: `Add ${ytds.length} texture${ytds.length > 1 ? 's' : ''}`, paths: ytds };
+  if (textures.length > 0)
+    return { kind: 'add', label: `Add ${textures.length} texture${textures.length > 1 ? 's' : ''}`, paths: textures };
   return null;
 }
 
@@ -263,7 +265,7 @@ export const TextureList: React.FC<TextureListProps> = ({
     >
       {textures.length === 0 && (
         <div className="m-2 text-[11px] text-amber-400/80 italic p-2 bg-[#252015] border border-amber-900/40 rounded">
-          No textures yet. Add a .ytd for every colour variant, or drop .ytd files here.
+          No textures yet. Add a .ytd or image (.png, .dds...) for every colour variant, or drop the files here.
         </div>
       )}
       {textures.map((tex, i) => {

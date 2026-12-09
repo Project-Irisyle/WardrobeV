@@ -169,6 +169,13 @@ async fn scan_cloth_folder(path: String) -> Result<ScanResponse, String> {
     .map_err(|e| format!("Scan task failed: {}", e))?
 }
 
+/// `.ytd` plus every importable image extension, for file picker filters.
+fn textures_and_images() -> Vec<&'static str> {
+    let mut exts = vec!["ytd"];
+    exts.extend_from_slice(textures::IMAGE_EXTENSIONS);
+    exts
+}
+
 /// Native file picker. `kind`: "ydd", "ytd", "layered", "replace" (one .ytd) or "image".
 #[tauri::command]
 fn pick_files(kind: String) -> Vec<String> {
@@ -176,14 +183,20 @@ fn pick_files(kind: String) -> Vec<String> {
     if kind == "replace" {
         return dialog
             .set_title("Replace texture")
+            .add_filter("Textures", &textures_and_images())
             .add_filter("Texture dictionaries", &["ytd"])
+            .add_filter("Images", textures::IMAGE_EXTENSIONS)
             .pick_file()
             .map(|p| vec![p.to_string_lossy().to_string()])
             .unwrap_or_default();
     }
     let dialog = match kind.as_str() {
         "ydd" => dialog.set_title("Add drawables").add_filter("Drawables", &["ydd"]),
-        "ytd" => dialog.set_title("Add textures").add_filter("Texture dictionaries", &["ytd"]),
+        "ytd" => dialog
+            .set_title("Add textures")
+            .add_filter("Textures", &textures_and_images())
+            .add_filter("Texture dictionaries", &["ytd"])
+            .add_filter("Images", textures::IMAGE_EXTENSIONS),
         "layered" => dialog
             .set_title("Link a Photoshop or Paint.NET file")
             .add_filter("Layered images", &["psd", "psb", "pdn"]),
@@ -326,6 +339,23 @@ async fn optimise_texture(
         let cache = project_dir.map(|d| PathBuf::from(d).join("Cache").join("drawables"));
         let fmt = format.unwrap_or_else(|| "bc7".to_string());
         textures::optimise(&path, max_dim.unwrap_or(textures::MAX_RECOMMENDED_DIM), &fmt, cache.as_deref())
+    })
+    .await
+    .map_err(|e| format!("Task failed: {}", e))?
+}
+
+/// Convert a PNG / JPG / DDS / TGA / BMP into a new single-texture .ytd.
+#[tauri::command]
+async fn import_image_texture(
+    path: String,
+    max_dim: Option<u32>,
+    format: Option<String>,
+    project_dir: Option<String>,
+) -> Result<GeneratedTexture, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let cache = project_dir.map(|d| PathBuf::from(d).join("Cache").join("drawables"));
+        let fmt = format.unwrap_or_else(|| "bc7".to_string());
+        textures::import_image(&path, max_dim.unwrap_or(textures::MAX_RECOMMENDED_DIM), &fmt, cache.as_deref())
     })
     .await
     .map_err(|e| format!("Task failed: {}", e))?
@@ -965,6 +995,7 @@ pub fn run() {
             recover_project,
             export_pack,
             analyze_texture_budgets,
+            import_image_texture,
             layered_image_stamp,
             layered_image_preview,
             bake_live_source,

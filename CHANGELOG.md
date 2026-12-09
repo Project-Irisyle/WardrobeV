@@ -4,6 +4,16 @@ All notable changes to WardrobeV are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Import images as textures.** Add, Replace, drag and drop, and *Locate file...* accept `.png`,
+  `.jpg`, `.dds`, `.tga` and `.bmp` as well as `.ytd`. Images are converted to a `.ytd` in the
+  project's `Cache/` folder, using the default format and maximum size from Settings, with
+  mipmaps. A DDS that is already power-of-two and mipmapped is used as it is, keeping its
+  compression.
+
 ## [0.2.0] - 2026-12-09
 
 ### Added
@@ -82,5 +92,6 @@ All notable changes to WardrobeV are listed here. The format follows
 
 - First release.
 
+[Unreleased]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.0...HEAD
 [0.2.0]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/Project-Irisyle/WardrobeV/releases/tag/v0.1.0
