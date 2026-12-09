@@ -369,6 +369,75 @@ fn load_project(path: String) -> Result<Project, String> {
 }
 
 #[tauri::command]
+fn recover_project(recovery_file: String, new_root_dir: String) -> Result<CreatedProject, String> {
+    let mut project = load_project(recovery_file.clone())?;
+    let root = PathBuf::from(&new_root_dir);
+    let drawables_cache = root.join("Cache").join("drawables");
+    let tattoos_cache = root.join("Cache").join("tattoos");
+    let exports_dir = root.join("Exports");
+    fs::create_dir_all(&drawables_cache).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&tattoos_cache).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&exports_dir).map_err(|e| e.to_string())?;
+
+    let copy_unique = |src: &str, dest_dir: &Path| -> Result<String, String> {
+        let src_p = Path::new(src);
+        if !src_p.is_file() {
+            return Ok(src.to_string());
+        }
+        let fname = src_p.file_name().and_then(|n| n.to_str()).unwrap_or("asset.bin");
+        let mut target = dest_dir.join(fname);
+        if target.exists() {
+            let stem = src_p.file_stem().and_then(|s| s.to_str()).unwrap_or("asset");
+            let ext = src_p.extension().and_then(|e| e.to_str()).unwrap_or("");
+            for n in 2..1000 {
+                let cand = dest_dir.join(if ext.is_empty() { format!("{}_{}", stem, n) } else { format!("{}_{}.{}", stem, n, ext) });
+                if !cand.exists() {
+                    target = cand;
+                    break;
+                }
+            }
+        }
+        fs::copy(src_p, &target).map_err(|e| format!("Failed to copy {} to cache: {}", src, e))?;
+        Ok(target.to_string_lossy().to_string())
+    };
+
+    for item in &mut project.items {
+        let new_ydd = copy_unique(&item.drawable_file.path, &drawables_cache)?;
+        item.id = new_ydd.clone();
+        item.drawable_file.path = new_ydd;
+        if let Some(fp) = &mut item.first_person_path {
+            *fp = copy_unique(fp, &drawables_cache)?;
+        }
+        for t in &mut item.textures {
+            t.file.path = copy_unique(&t.file.path, &drawables_cache)?;
+            t.source_path = None;
+        }
+    }
+    for tat in &mut project.tattoos {
+        tat.image_path = copy_unique(&tat.image_path, &tattoos_cache)?;
+    }
+
+    let pack_name = project
+        .settings
+        .get("pack_name")
+        .and_then(|v| v.as_str())
+        .and_then(|s| cloth::exporter::sanitize_pack_name(s).ok())
+        .or_else(|| cloth::exporter::sanitize_pack_name(&project.name).ok())
+        .unwrap_or_else(|| "recovered_pack".to_string());
+
+    if let Some(obj) = project.settings.as_object_mut() {
+        obj.insert("target_folder".to_string(), serde_json::json!(exports_dir.to_string_lossy().to_string()));
+        obj.insert("pack_name".to_string(), serde_json::json!(pack_name));
+    }
+    project.recovery_mode = false;
+    textures::check_missing_files(&mut project.items);
+
+    let new_proj_path = root.join(format!("{}.wvproj", pack_name)).to_string_lossy().to_string();
+    save_project(new_proj_path.clone(), project.clone())?;
+    Ok(CreatedProject { path: new_proj_path, project })
+}
+
+#[tauri::command]
 fn auto_resolve_conflicts(items: Vec<ClothItem>, base_index: u32) -> Vec<ClothItem> {
     ClothReindexer::auto_reindex_sequential(items, base_index)
 }
@@ -558,6 +627,7 @@ pub fn run() {
             save_studio_texture,
             save_project,
             load_project,
+            recover_project,
             export_pack,
             calculate_joaat,
             analyze_texture_budget,

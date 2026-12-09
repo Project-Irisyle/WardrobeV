@@ -466,6 +466,27 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
   const openProjectAt = async (path: string) => {
     try {
       const project = await tauriInvoke<Project>('load_project', { path });
+      if (project.recovery_mode) {
+        const ok = await askConfirm(
+          'FiveM Export Recovery Copy',
+          `This file (${path.split(/[\\/]/).pop()}) is a FiveM export recovery backup. Choose a new Project Folder to rebuild and save a full WardrobeV project?`,
+          { confirmLabel: 'Choose Project Folder...' }
+        );
+        if (!ok) return;
+        const newRoot = await handleBrowseFolder();
+        if (!newRoot) return;
+        const recovered = await withBusy('Rebuilding project from FiveM export...', () =>
+          tauriInvoke<{ path: string; project: Project }>('recover_project', {
+            recoveryFile: path,
+            newRootDir: newRoot,
+          })
+        );
+        resetProject(recovered.project, recovered.path);
+        setIsProjectModalOpen(false);
+        refreshAppSettings();
+        addLog(`Recovered project '${recovered.project.name}' into ${recovered.path}`, 'success');
+        return;
+      }
       resetProject(project, path);
       setIsProjectModalOpen(false);
       refreshAppSettings();
@@ -648,12 +669,28 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
   };
 
   const handleExport = async (req: Omit<ExportRequest, 'items' | 'tattoos'>) => {
-    setSettings({ pack_name: req.pack_name, target_folder: req.target_folder, format: req.format, include_inspector: req.include_inspector });
+    setSettings({
+      pack_name: req.pack_name,
+      target_folder: req.target_folder,
+      format: req.format,
+      include_inspector: req.include_inspector,
+      export_versioning: req.versioning,
+      export_destination: req.export_destination,
+    });
     setIsExporting(true);
     addLog(`Exporting '${req.pack_name}'...`, 'info');
     try {
       const res = await withBusy(`Building '${req.pack_name}'...`, () =>
-        tauriInvoke<ExportResult>('export_pack', { request: { ...req, items, tattoos } })
+        tauriInvoke<ExportResult>('export_pack', {
+          request: {
+            ...req,
+            items,
+            tattoos,
+            project_name: projectMeta.name || undefined,
+            project_author: projectMeta.author || undefined,
+            project_description: projectMeta.description || undefined,
+          },
+        })
       );
       setIsExportModalOpen(false);
       addLog(res.message, 'success');

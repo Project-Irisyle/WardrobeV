@@ -55,6 +55,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [targetFolder, setTargetFolder] = useState(settings.target_folder);
   const [format, setFormat] = useState<ExportFormat>(initialFormat);
   const [includeInspector, setIncludeInspector] = useState(settings.include_inspector);
+  const [versioning, setVersioning] = useState(Boolean(settings.export_versioning));
+  const [exportDestination, setExportDestination] = useState(settings.export_destination || settings.pack_name);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -62,6 +64,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     setPackName(settings.pack_name);
     setTargetFolder(settings.target_folder);
     setIncludeInspector(settings.include_inspector);
+    setVersioning(Boolean(settings.export_versioning));
+    setExportDestination(settings.export_destination || settings.pack_name);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
@@ -85,6 +89,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       target_folder: targetFolder.trim(),
       format,
       include_inspector: includeInspector && format === 'five_m_resource',
+      versioning,
+      export_destination: sanitizePackName(exportDestination) || cleanName,
     });
   };
 
@@ -170,6 +176,18 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             Drawables are numbered from 000 per component and gender inside the pack. Items without textures or with
             unrecognised names are skipped.
           </p>
+
+          <label className="flex items-start gap-2 text-[11px] text-[#d4d4d8] cursor-pointer">
+            <input type="checkbox" checked={versioning} onChange={(e) => setVersioning(e.target.checked)} className="mt-0.5" />
+            <span>
+              Versioned export subfolders (v1, v2, ...)
+              <span className="block text-[10px] text-[#71717a]">
+                {versioning
+                  ? 'Each build exports into its own vN/ subfolder (an existing direct export is auto-migrated to v1/).'
+                  : 'Exports directly into the destination folder.'}
+              </span>
+            </span>
+          </label>
 
           {format === 'five_m_resource' && (
             <label className="flex items-start gap-2 text-[11px] text-[#d4d4d8] cursor-pointer">

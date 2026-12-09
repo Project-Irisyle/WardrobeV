@@ -309,6 +309,188 @@ pub fn plan_pack(items: &[ClothItem], tattoos: &[Tattoo], pack_name: &str) -> Re
     })
 }
 
+/// Resolve the final output directory inside `dest_root`.
+/// - When `versioning == false`: returns `dest_root` directly.
+/// - When `versioning == true`: checks for existing `vN` folders and direct export files.
+///   If direct export files exist and no `vN` folder exists yet, migrates them into `v1/`
+///   and returns `v2/`. Otherwise returns `v{max + 1}/`.
+pub fn resolve_export_dir(dest_root: &Path, versioning: bool, warnings: &mut Vec<String>) -> Result<PathBuf, String> {
+    if !versioning {
+        fs::create_dir_all(dest_root).map_err(|e| format!("Failed to create export folder: {}", e))?;
+        return Ok(dest_root.to_path_buf());
+    }
+    fs::create_dir_all(dest_root).map_err(|e| format!("Failed to create export folder: {}", e))?;
+
+    let mut max_ver: u32 = 0;
+    let mut direct_entries: Vec<PathBuf> = Vec::new();
+
+    for entry in fs::read_dir(dest_root).map_err(|e| e.to_string())?.filter_map(|e| e.ok()) {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if path.is_dir() {
+            if let Some(num_str) = name.strip_prefix('v') {
+                if !num_str.is_empty() && num_str.chars().all(|c| c.is_ascii_digit()) {
+                    if let Ok(n) = num_str.parse::<u32>() {
+                        max_ver = max_ver.max(n);
+                        continue;
+                    }
+                }
+            }
+        }
+        direct_entries.push(path);
+    }
+
+    let next_ver = if !direct_entries.is_empty() && max_ver == 0 {
+        let v1 = dest_root.join("v1");
+        fs::create_dir_all(&v1).map_err(|e| format!("Failed to create v1 migration folder: {}", e))?;
+        for src in direct_entries {
+            if let Some(fname) = src.file_name() {
+                fs::rename(&src, v1.join(fname))
+                    .map_err(|e| format!("Failed to migrate {} into v1/: {}", src.display(), e))?;
+            }
+        }
+        warnings.push("Export versioning enabled: migrated previous direct export into v1/.".to_string());
+        2
+    } else {
+        max_ver + 1
+    };
+
+    let version_dir = dest_root.join(format!("v{}", next_ver));
+    fs::create_dir_all(&version_dir).map_err(|e| format!("Failed to create v{} folder: {}", next_ver, e))?;
+    Ok(version_dir)
+}
+
+/// Build a FiveM-adjusted recovery `.wvproj` whose asset paths are relative to the
+/// exported FiveM resource (`stream/[gender]/[slot]/...`).
+pub fn build_fivem_recovery_project(request: &ExportRequest, plan: &PackPlan) -> Project {
+    use std::collections::HashMap;
+    let by_ydd: HashMap<&str, &ClothItem> = request.items.iter().map(|i| (i.drawable_file.path.as_str(), i)).collect();
+
+    let mut items = Vec::new();
+    for addon in &plan.addons {
+        for d in &addon.drawables {
+            let ped = if d.gender == "female" { "mp_f_freemode_01" } else { "mp_m_freemode_01" };
+            let prefix = if d.is_prop {
+                format!("{}_p_{}^", ped, addon.dlc_name)
+            } else {
+                format!("{}_{}^", ped, addon.dlc_name)
+            };
+            let rel_dir = format!("stream/[{}]/{}", d.gender, d.type_code);
+            let ydd_rel = format!("{}/{}{}.ydd", rel_dir, prefix, d.name);
+            let ydd_filename = format!("{}.ydd", d.name);
+            let orig = by_ydd.get(d.ydd_path.as_str()).copied();
+
+            let (ydd_hash, ydd_hex) = name_hash(&ydd_filename);
+            let ydd_size = orig.map(|o| o.drawable_file.size_bytes).unwrap_or(0);
+            let slot = ComponentSlot::from_code(&d.type_code);
+            let gender = if d.gender == "female" { PedGender::Female } else { PedGender::Male };
+
+            let textures: Vec<ClothTexture> = d
+                .textures
+                .iter()
+                .enumerate()
+                .map(|(idx, t)| {
+                    let letter = ((b'a' + (idx as u8).min(25)) as char).to_string();
+                    let tex_filename = format!("{}.ytd", t.name);
+                    let (th, thex) = name_hash(&tex_filename);
+                    let orig_tex = orig.and_then(|o| o.textures.iter().find(|ot| ot.file.path == t.path));
+                    ClothTexture {
+                        file: ClothFile {
+                            path: format!("{}/{}{}.ytd", rel_dir, prefix, t.name),
+                            filename: tex_filename,
+                            size_bytes: orig_tex.map(|ot| ot.file.size_bytes).unwrap_or(0),
+                            joaat_hash: th,
+                            joaat_hex: thex,
+                            is_oversized: orig_tex.map(|ot| ot.file.is_oversized).unwrap_or(false),
+                        },
+                        texture_letter: letter,
+                        texture_type: if d.is_prop { String::new() } else if d.has_skin { "whi".to_string() } else { "uni".to_string() },
+                        source_path: None,
+                        studio_doc: orig_tex.and_then(|ot| ot.studio_doc.clone()),
+                    }
+                })
+                .collect();
+
+            let first_person_path = d
+                .first_person_path
+                .as_ref()
+                .map(|_| format!("{}/{}{}_1.ydd", rel_dir, prefix, d.name));
+
+            items.push(ClothItem {
+                id: ydd_rel.clone(),
+                name: format!("{} #{:03} ({})", slot.display_name(), d.number, gender.dlc_prefix()),
+                label: orig.map(|o| o.label.clone()).unwrap_or_default(),
+                gender,
+                slot,
+                drawable_index: d.number,
+                model_variation: if d.is_prop { String::new() } else if d.has_skin { "r".to_string() } else { "u".to_string() },
+                drawable_file: ClothFile {
+                    path: ydd_rel,
+                    filename: ydd_filename,
+                    size_bytes: ydd_size,
+                    joaat_hash: ydd_hash,
+                    joaat_hex: ydd_hex,
+                    is_oversized: orig.map(|o| o.drawable_file.is_oversized).unwrap_or(false),
+                },
+                textures,
+                first_person_path,
+                flags: d.flags,
+                expression_mods: d.expression_mods,
+                audio: d.audio.clone(),
+                render_flags: d.render_flags,
+                status: HealthStatus::Ready,
+                findings: Vec::new(),
+            });
+        }
+    }
+
+    let tattoos: Vec<Tattoo> = plan
+        .tattoos
+        .iter()
+        .enumerate()
+        .map(|(i, pt)| {
+            let gender = if pt.genders.len() == 1 {
+                pt.genders[0].clone()
+            } else {
+                "both".to_string()
+            };
+            Tattoo {
+                id: format!("rec-tat-{}", i),
+                name: pt.label.clone(),
+                image_path: format!("stream/{}.ytd", pt.txd_name),
+                zone: pt.zone.clone(),
+                gender,
+                kind: pt.kind.clone(),
+                uv_pos: pt.uv_pos,
+                scale: pt.scale,
+                rotation: pt.rotation,
+            }
+        })
+        .collect();
+
+    Project {
+        version: PROJECT_VERSION,
+        name: request
+            .project_name
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| plan.resource_name.clone()),
+        author: request.project_author.clone().unwrap_or_default(),
+        description: request.project_description.clone().unwrap_or_default(),
+        recovery_mode: true,
+        items,
+        tattoos,
+        settings: serde_json::json!({
+            "pack_name": plan.resource_name,
+            "target_folder": "",
+            "format": ExportFormat::FiveMResource,
+            "include_inspector": request.include_inspector,
+            "export_versioning": request.versioning,
+            "export_destination": request.export_destination.clone().unwrap_or_else(|| plan.resource_name.clone()),
+        }),
+    }
+}
+
 pub struct ClothExporter;
 
 impl ClothExporter {
@@ -330,14 +512,26 @@ impl ClothExporter {
         if request.target_folder.trim().is_empty() {
             return Err("Choose an output folder".to_string());
         }
-        let pack_dir = base_output.join(&plan.resource_name);
-        fs::create_dir_all(&pack_dir).map_err(|e| format!("Failed to create pack folder: {}", e))?;
+        let dest_name = request
+            .export_destination
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .and_then(|s| sanitize_pack_name(s).ok())
+            .unwrap_or_else(|| plan.resource_name.clone());
+        let dest_root = base_output.join(&dest_name);
+        let pack_dir = resolve_export_dir(&dest_root, request.versioning, &mut plan.warnings)?;
 
         let format = match request.format {
             ExportFormat::FiveMResource => "fivem",
             ExportFormat::AltV => "altv",
             ExportFormat::SingleplayerDlc => "singleplayer",
             ExportFormat::RawOrganized => return Self::export_raw(&pack_dir, plan),
+        };
+
+        let recovery_plan = if request.format == ExportFormat::FiveMResource {
+            Some(build_fivem_recovery_project(request, &plan))
+        } else {
+            None
         };
 
         let bridge_req = BuildPackRequest {
@@ -370,15 +564,26 @@ impl ClothExporter {
             return Err(resp.error.unwrap_or_else(|| "Pack build failed".to_string()));
         }
 
+        let mut extra_files = 0usize;
+        if let Some(recovery) = recovery_plan {
+            let rec_path = pack_dir.join(format!("{}.wvproj", plan.resource_name));
+            if let Ok(json) = serde_json::to_string_pretty(&recovery) {
+                if fs::write(&rec_path, json).is_ok() {
+                    extra_files += 1;
+                }
+            }
+        }
+
         let mut warnings = plan.warnings;
         warnings.extend(resp.warnings);
+        let total_written = resp.files_written + extra_files;
         Ok(ExportResult {
             success: true,
-            exported_files_count: resp.files_written,
+            exported_files_count: total_written,
             output_path: resp.output_path.clone(),
             message: format!(
                 "Exported '{}' ({} files) to {}",
-                plan.resource_name, resp.files_written, resp.output_path
+                plan.resource_name, total_written, resp.output_path
             ),
             warnings,
         })
@@ -557,6 +762,11 @@ mod tests {
                 format,
                 tattoos: tattoos.clone(),
                 include_inspector: format == ExportFormat::FiveMResource,
+                versioning: false,
+                export_destination: None,
+                project_name: None,
+                project_author: None,
+                project_description: None,
             };
             let res = ClothExporter::export_pack(&req).unwrap_or_else(|e| panic!("{:?}: {}", format, e));
             println!("{:?}: {} | warnings: {:?}", format, res.message, res.warnings);
@@ -609,5 +819,54 @@ mod tests {
         assert_eq!(second_props, 45);
         // Second addon's eyes start contiguously at 0
         assert_eq!(plan.addons[1].drawables[0].number, 0);
+    }
+
+    #[test]
+    fn versioning_auto_migrates_existing_direct_export_to_v1() {
+        let tmp = std::env::temp_dir().join(format!("wv_ver_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("stream")).unwrap();
+        fs::write(tmp.join("fxmanifest.lua"), "fx_version 'cerulean'").unwrap();
+        fs::write(tmp.join("stream").join("test.ydd"), b"abc").unwrap();
+
+        let mut warnings = Vec::new();
+        let next = resolve_export_dir(&tmp, true, &mut warnings).unwrap();
+        assert!(next.ends_with("v2"), "expected v2 after migrating direct export, got {:?}", next);
+        assert!(tmp.join("v1").join("fxmanifest.lua").is_file());
+        assert!(tmp.join("v1").join("stream").join("test.ydd").is_file());
+        assert!(!tmp.join("fxmanifest.lua").exists());
+        assert!(warnings.iter().any(|w| w.contains("v1/")));
+
+        let next3 = resolve_export_dir(&tmp, true, &mut warnings).unwrap();
+        assert!(next3.ends_with("v3"));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn builds_fivem_recovery_project_with_relative_stream_paths() {
+        let mut top = item("src/jbib_000_u.ydd", PedGender::Male, ComponentSlot::Tops, 0, "u", &["a"]);
+        top.label = "Police Jacket".into();
+        top.flags = 2;
+        let req = ExportRequest {
+            items: vec![top],
+            tattoos: vec![],
+            target_folder: "out".into(),
+            pack_name: "lspd".into(),
+            format: ExportFormat::FiveMResource,
+            include_inspector: false,
+            versioning: true,
+            export_destination: Some("lspd".into()),
+            project_name: Some("LSPD Pack".into()),
+            project_author: Some("Irisyle".into()),
+            project_description: None,
+        };
+        let plan = plan_pack(&req.items, &req.tattoos, &req.pack_name).unwrap();
+        let rec = build_fivem_recovery_project(&req, &plan);
+        assert!(rec.recovery_mode);
+        assert_eq!(rec.name, "LSPD Pack");
+        assert_eq!(rec.items.len(), 1);
+        assert_eq!(rec.items[0].label, "Police Jacket");
+        assert_eq!(rec.items[0].drawable_file.path, "stream/[male]/jbib/mp_m_freemode_01_lspd^jbib_000_u.ydd");
+        assert_eq!(rec.items[0].textures[0].file.path, "stream/[male]/jbib/mp_m_freemode_01_lspd^jbib_diff_000_a_uni.ytd");
     }
 }

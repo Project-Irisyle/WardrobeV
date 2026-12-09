@@ -483,6 +483,18 @@ pub struct ExportRequest {
     /// FiveM only: add the in-game Clothing Inspector menu (/clothinspector).
     #[serde(default)]
     pub include_inspector: bool,
+    /// When true, export into v1/, v2/, ... subfolders inside the destination (auto-migrating an existing direct export to v1/).
+    #[serde(default)]
+    pub versioning: bool,
+    /// Subfolder name inside `target_folder` (defaults to sanitized `pack_name`).
+    #[serde(default)]
+    pub export_destination: Option<String>,
+    #[serde(default)]
+    pub project_name: Option<String>,
+    #[serde(default)]
+    pub project_author: Option<String>,
+    #[serde(default)]
+    pub project_description: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -233,6 +233,11 @@ export interface ExportRequest {
   pack_name: string;
   format: ExportFormat;
   include_inspector: boolean;
+  versioning?: boolean;
+  export_destination?: string;
+  project_name?: string;
+  project_author?: string;
+  project_description?: string;
 }
 
 export interface ExportResult {
