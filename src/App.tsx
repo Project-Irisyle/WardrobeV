@@ -57,6 +57,8 @@ const DEFAULT_SETTINGS: ProjectSettings = {
 
 const SYNC_CHANNEL = 'opencloth_viewport_sync';
 
+const APP_TITLE = 'WardrobeV - GTA V & FiveM Addon Cloth Studio';
+
 // This webview is the dedicated pop-out viewport window.
 const isStandaloneViewport =
   typeof window !== 'undefined' &&
@@ -270,6 +272,15 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
       unlisten?.();
     };
   }, []);
+
+  // Window title: the project's name, with a * while there are unsaved changes.
+  useEffect(() => {
+    const fileName = projectPath?.split(/[\\/]/).pop()?.replace(/\.wvproj$/i, '') ?? '';
+    const name = projectMeta.name.trim() || fileName;
+    const title = name ? `${name}${isDirty ? '*' : ''} - WardrobeV` : `${isDirty ? '*' : ''}${APP_TITLE}`;
+    document.title = title;
+    if (isTauri) getCurrentWindow().setTitle(title).catch(() => {});
+  }, [isDirty, projectMeta.name, projectPath]);
 
   const handleGenderChange = (gender: PedGender) => {
     setSelectedGender(gender);
