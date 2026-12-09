@@ -47,9 +47,41 @@ interface TextureListProps {
   onMoveSelected: (insertAt: number) => void;
   onRowContextMenu: (e: React.MouseEvent, index: number) => void;
   onRemoveSelected: () => void;
+  /** Row being renamed in place (F2, double-click or the context menu), or null. */
+  renamingIndex: number | null;
+  onRenameStart: (index: number) => void;
+  /** New name, or null to cancel; an empty name clears the label. */
+  onRenameEnd: (index: number, label: string | null) => void;
   /** Path of a texture that is being processed (shows a spinner). */
   busyPath?: string | null;
 }
+
+const RenameInput: React.FC<{ initial: string; placeholder: string; onDone: (v: string | null) => void }> = ({ initial, placeholder, onDone }) => {
+  const [value, setValue] = useState(initial);
+  const done = useRef(false);
+  const finish = (v: string | null) => {
+    if (done.current) return;
+    done.current = true;
+    onDone(v);
+  };
+  return (
+    <input
+      autoFocus
+      value={value}
+      placeholder={placeholder}
+      onFocus={(e) => e.target.select()}
+      onChange={(e) => setValue(e.target.value)}
+      onPointerDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Enter') finish(value);
+        else if (e.key === 'Escape') finish(null);
+      }}
+      onBlur={() => finish(value)}
+      className="w-full bg-[#0f0f11] border border-[#3b82f6] rounded px-1.5 py-0.5 text-[11px] text-white outline-none"
+    />
+  );
+};
 
 const range = (a: number, b: number) => {
   const out = new Set<number>();
@@ -65,12 +97,16 @@ export const TextureList: React.FC<TextureListProps> = ({
   onMoveSelected,
   onRowContextMenu,
   onRemoveSelected,
+  renamingIndex,
+  onRenameStart,
+  onRenameEnd,
   busyPath,
 }) => {
   const listRef = useRef<HTMLDivElement>(null);
   const anchorRef = useRef(activeIndex);
   // Pointer drag: starts after the pointer moved a few pixels with the button down.
   const dragRef = useRef<{ index: number; x: number; y: number; dragging: boolean } | null>(null);
+  const lastClickRef = useRef<{ index: number; at: number } | null>(null);
   const [dropAt, setDropAt] = useState<number | null>(null);
 
   useEffect(() => {
@@ -138,7 +174,12 @@ export const TextureList: React.FC<TextureListProps> = ({
       setDropAt(null);
       onMoveSelected(at);
     } else {
+      const mod = e.ctrlKey || e.metaKey || e.shiftKey;
+      const last = lastClickRef.current;
+      const double = !mod && last?.index === d.index && performance.now() - last.at < 400;
+      lastClickRef.current = double ? null : { index: d.index, at: performance.now() };
       pick(d.index, e.ctrlKey || e.metaKey, e.shiftKey);
+      if (double) onRenameStart(d.index);
     }
   };
 
@@ -164,6 +205,9 @@ export const TextureList: React.FC<TextureListProps> = ({
     } else if (e.key === 'Delete') {
       e.preventDefault();
       onRemoveSelected();
+    } else if (e.key === 'F2') {
+      e.preventDefault();
+      onRenameStart(activeIndex);
     }
   };
 
@@ -220,9 +264,27 @@ export const TextureList: React.FC<TextureListProps> = ({
               {tex.texture_letter}
             </span>
             <div className="flex-1 min-w-0">
-              <div className="truncate font-mono text-[11px] text-[#e4e4e7]" title={tex.file.path}>
-                {tex.file.filename}
-              </div>
+              {renamingIndex === i ? (
+                <RenameInput
+                  initial={tex.label ?? ''}
+                  placeholder={tex.file.filename}
+                  onDone={(v) => {
+                    onRenameEnd(i, v);
+                    listRef.current?.focus();
+                  }}
+                />
+              ) : tex.label ? (
+                <>
+                  <div className="truncate text-[11px] text-[#f4f4f5]" title={tex.file.path}>
+                    {tex.label}
+                  </div>
+                  <div className="truncate font-mono text-[10px] text-[#71717a]">{tex.file.filename}</div>
+                </>
+              ) : (
+                <div className="truncate font-mono text-[11px] text-[#e4e4e7]" title={tex.file.path}>
+                  {tex.file.filename}
+                </div>
+              )}
               {tex.source_path && <div className="text-[10px] text-emerald-400/80">Optimised copy</div>}
             </div>
             {busyPath === tex.file.path && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#60a5fa]" />}

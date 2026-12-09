@@ -25,6 +25,7 @@ import {
   FolderOpen,
   Glasses,
   Loader2,
+  Pencil,
   Plus,
   RotateCcw,
   ScanSearch,
@@ -222,11 +223,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const [error, setError] = useState<string | null>(null);
   // Selected texture rows (by index); the 3D preview shows activeTextureIndex.
   const [selectedTex, setSelectedTex] = useState<Set<number>>(new Set([activeTextureIndex]));
+  const [renamingTex, setRenamingTex] = useState<number | null>(null);
 
   useEffect(() => {
     setReports(null);
     setError(null);
     setSelectedTex(new Set([0]));
+    setRenamingTex(null);
   }, [item?.id]);
   // Keep the selection valid when textures are removed elsewhere (Fix buttons, undo...).
   const textureCount = item?.textures.length ?? 0;
@@ -292,6 +295,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     setSelectedTex(new Set(moved.map((_, k) => start + k)));
     onSelectTexture(Math.max(0, rest.findIndex((t) => t.file.path === activePath)));
   };
+  const renameTexture = (index: number, label: string | null) => {
+    setRenamingTex(null);
+    const tex = item.textures[index];
+    if (label === null || !tex) return;
+    const next = label.trim() || null;
+    if (next === (tex.label ?? null)) return;
+    set({ textures: item.textures.map((t, i) => (i === index ? { ...t, label: next } : t)) });
+  };
   const nudgeSelected = (delta: -1 | 1) => {
     if (selection.length === 0) return;
     moveSelected(delta < 0 ? Math.max(0, selection[0] - 1) : Math.min(item.textures.length, selection[selection.length - 1] + 2));
@@ -348,6 +359,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     const n = rows.length > 1 ? ` (${rows.length})` : '';
     const reverts = rows.filter((r) => item.textures[r].source_path).map((r) => item.textures[r].file.path);
     const entries: ContextMenuEntry[] = [
+      { label: 'Rename (F2)', icon: <Pencil className="w-3.5 h-3.5" />, onClick: () => setRenamingTex(i) },
       { label: 'Preview on 3D Ped', icon: <Eye className="w-3.5 h-3.5" />, onClick: () => onSelectTexture(i) },
       'separator',
       {
@@ -631,6 +643,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         onMoveSelected={moveSelected}
         onRowContextMenu={textureMenu}
         onRemoveSelected={() => removeTextures(selectedPaths())}
+        renamingIndex={renamingTex}
+        onRenameStart={setRenamingTex}
+        onRenameEnd={renameTexture}
         busyPath={busyPath}
       />
       <div className="flex flex-wrap items-center gap-0.5 px-1.5 py-1 border-t border-[#2d2d32]">

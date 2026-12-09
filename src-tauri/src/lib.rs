@@ -275,6 +275,7 @@ async fn attach_textures(items: Vec<ClothItem>, item_id: String, paths: Vec<Stri
                 texture_letter: String::new(),
                 texture_type: String::new(),
                 source_path: None,
+                label: None,
             });
         }
         item.rebuild_names();

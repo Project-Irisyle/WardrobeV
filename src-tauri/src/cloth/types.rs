@@ -257,6 +257,9 @@ pub struct ClothTexture {
     /// The original file when `file.path` points at an optimised or converted copy.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_path: Option<String>,
+    /// The user's name for this texture variant (shown in the editor only, not exported).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -562,6 +565,7 @@ pub fn test_item(path: &str, gender: PedGender, slot: ComponentSlot, index: u32,
                 texture_letter: l.to_string(),
                 texture_type: "uni".to_string(),
                 source_path: None,
+                label: None,
             })
             .collect(),
         first_person_path: None,

@@ -133,6 +133,8 @@ export interface ClothTexture {
   texture_type: string;
   /** Original file when `file.path` is an optimised or converted copy. */
   source_path?: string | null;
+  /** The user's name for this variant (editor only, not exported). */
+  label?: string | null;
 }
 
 export type HealthStatus = 'ready' | 'conflict' | 'warning' | 'missing_textures';

@@ -1574,7 +1574,7 @@ export const PedViewport: React.FC<PedViewportProps> = ({
             <div className="text-right shrink-0">
               <span className="text-[#71717a] block text-[10px]">Textures:</span>
               <span className="text-emerald-400 font-mono font-medium">
-                {activeTexture ? `[${activeTexture.texture_letter}] ` : ''}
+                {activeTexture ? `[${activeTexture.texture_letter}${activeTexture.label ? ` ${activeTexture.label}` : ''}] ` : ''}
                 {selectedItem.textures.length} total ({activeTexture?.texture_type || 'diff'})
               </span>
             </div>

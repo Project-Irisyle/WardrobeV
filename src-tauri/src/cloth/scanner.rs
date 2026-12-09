@@ -278,6 +278,7 @@ impl ClothScanner {
                     texture_letter: parsed.variant,
                     texture_type: parsed.tex_type,
                     source_path: None,
+                    label: None,
                 },
             }));
         }
