@@ -6,10 +6,11 @@ interface JoaatModalProps {
   onClose: () => void;
 }
 
+/** RAGE JOAAT over the UTF-8 bytes, ASCII lower-cased (matches src-tauri/src/cloth/joaat.rs). */
 function calculateJoaat(input: string): { unsigned: number; signed: number; hex: string } {
   let hash = 0;
-  for (let i = 0; i < input.length; i++) {
-    let code = input.charCodeAt(i);
+  for (const byte of new TextEncoder().encode(input)) {
+    let code = byte;
     if (code >= 65 && code <= 90) {
       code += 32;
     }

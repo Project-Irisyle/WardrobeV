@@ -3,7 +3,7 @@ pub mod cloth;
 use cloth::settings::{self, AppSettings};
 use cloth::textures::{self, GeneratedTexture};
 use cloth::{
-    bridge, joaat_hash, joaat_hex, name_hash, refresh_status, ClothExporter, ClothFile, ClothItem,
+    bridge, name_hash, refresh_status, ClothExporter, ClothFile, ClothItem,
     ClothReindexer, ClothScanner, ClothTexture, ExportRequest, ExportResult, GameDetectionResult,
     GameExtractor, PedGender, Project, ScanResponse, TextureBudgetReport, TextureOptimizer,
     PROJECT_VERSION,
@@ -572,11 +572,6 @@ async fn export_pack(request: ExportRequest) -> Result<ExportResult, String> {
         .map_err(|e| format!("Export task failed: {}", e))?
 }
 
-#[tauri::command]
-fn calculate_joaat(input: String) -> (u32, String) {
-    (joaat_hash(&input), joaat_hex(&input))
-}
-
 /// Budget reports for several texture files, with one bridge process for all the `.ytd`s.
 #[tauri::command]
 async fn analyze_texture_budgets(paths: Vec<String>) -> Result<Vec<TextureBudgetReport>, String> {
@@ -903,7 +898,6 @@ pub fn run() {
             load_project,
             recover_project,
             export_pack,
-            calculate_joaat,
             analyze_texture_budgets,
             inspect_asset_file,
             get_base_ped_mesh,
