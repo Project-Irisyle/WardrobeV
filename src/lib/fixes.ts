@@ -1,0 +1,180 @@
+import { ClothItem, Finding, GeneratedTexture, PedGender } from '../types/cloth';
+import { tauriInvoke } from './tauri';
+
+const MAX_TEXTURES = 26;
+const BUDGET = 16 * 1024 * 1024;
+export const OPTIMISE_MAX_DIM = 2048;
+
+export interface FixContext {
+  items: ClothItem[];
+  /** Replace the item list; the backend re-derives names and statuses. */
+  commit: (next: ClothItem[]) => Promise<void>;
+  log: (message: string, level?: 'info' | 'warn' | 'error' | 'success') => void;
+}
+
+export interface FixAction {
+  label: string;
+  run: () => Promise<void>;
+  danger?: boolean;
+}
+
+const update = (items: ClothItem[], id: string, fn: (i: ClothItem) => ClothItem) =>
+  items.map((i) => (i.id === id ? fn(i) : i));
+
+/** Smallest number not used by another item of the same gender and slot. */
+export function nextFreeIndex(items: ClothItem[], item: ClothItem): number {
+  const used = new Set(
+    items.filter((i) => i.id !== item.id && i.gender === item.gender && i.slot === item.slot).map((i) => i.drawable_index)
+  );
+  let n = 0;
+  while (used.has(n)) n++;
+  return n;
+}
+
+/** Point a texture at a generated copy, remembering the original. */
+export function withReplacedTexture(item: ClothItem, oldPath: string, gen: GeneratedTexture): ClothItem {
+  return {
+    ...item,
+    textures: item.textures.map((t) =>
+      t.file.path === oldPath
+        ? {
+            ...t,
+            source_path: t.source_path ?? oldPath,
+            file: { ...t.file, path: gen.path, size_bytes: gen.size_bytes, is_oversized: gen.size_bytes > BUDGET },
+          }
+        : t
+    ),
+    findings: item.findings.filter((f) => f.target !== oldPath),
+  };
+}
+
+export async function optimiseTexture(ctx: FixContext, itemId: string, path: string) {
+  const gen = await tauriInvoke<GeneratedTexture>('optimise_texture', { path, maxDim: OPTIMISE_MAX_DIM });
+  const t = gen.textures[0];
+  ctx.log(`Optimised ${path.split(/[\\/]/).pop()}${t ? `: ${t.width}x${t.height} ${t.format}, ${t.mip_levels} mips` : ''}`, 'success');
+  return (items: ClothItem[]) => update(items, itemId, (i) => withReplacedTexture(i, path, gen));
+}
+
+export async function addTexturesTo(ctx: FixContext, itemId: string) {
+  const paths = await tauriInvoke<string[]>('pick_files', { kind: 'ytd' });
+  if (paths.length === 0) return;
+  const next = await tauriInvoke<ClothItem[]>('attach_textures', { items: ctx.items, itemId, paths });
+  await ctx.commit(next);
+  ctx.log(`Added ${paths.length} texture(s)`, 'success');
+}
+
+/** The one-click actions that resolve a finding (empty when it needs manual work). */
+export function fixesFor(item: ClothItem, finding: Finding, ctx: FixContext): FixAction[] {
+  const setGender = (gender: PedGender): FixAction => ({
+    label: gender === 'male' ? 'Male' : 'Female',
+    run: () =>
+      ctx.commit(
+        update(ctx.items, item.id, (i) => ({
+          ...i,
+          gender,
+          findings: i.findings.filter((f) => f.code !== 'gender_guessed'),
+        }))
+      ),
+  });
+  const removeItem: FixAction = {
+    label: 'Remove item',
+    danger: true,
+    run: () => ctx.commit(ctx.items.filter((i) => i.id !== item.id)),
+  };
+  const removeTexture = (path: string): FixAction => ({
+    label: 'Remove texture',
+    danger: true,
+    run: () =>
+      ctx.commit(update(ctx.items, item.id, (i) => ({ ...i, textures: i.textures.filter((t) => t.file.path !== path) }))),
+  });
+  const optimise = (path: string): FixAction => ({
+    label: 'Optimise',
+    run: async () => {
+      const apply = await optimiseTexture(ctx, item.id, path);
+      await ctx.commit(apply(ctx.items));
+    },
+  });
+
+  switch (finding.code) {
+    case 'slot_collision':
+      return [
+        {
+          label: `Move to #${String(nextFreeIndex(ctx.items, item)).padStart(3, '0')}`,
+          run: () =>
+            ctx.commit(update(ctx.items, item.id, (i) => ({ ...i, drawable_index: nextFreeIndex(ctx.items, item) }))),
+        },
+      ];
+    case 'no_textures':
+      return [{ label: 'Add textures...', run: () => addTexturesTo(ctx, item.id) }, removeItem];
+    case 'too_many_textures':
+      return [
+        {
+          label: `Keep first ${MAX_TEXTURES}`,
+          run: () => ctx.commit(update(ctx.items, item.id, (i) => ({ ...i, textures: i.textures.slice(0, MAX_TEXTURES) }))),
+        },
+      ];
+    case 'gender_guessed':
+      return [setGender('male'), setGender('female')];
+    case 'oversized_texture':
+    case 'texture_too_large':
+    case 'texture_no_mipmaps':
+      return finding.target ? [optimise(finding.target)] : [];
+    case 'texture_unreadable':
+      return finding.target ? [removeTexture(finding.target)] : [];
+    case 'missing_file':
+      return [removeItem];
+    default:
+      // unrecognised_name: choose a component in the editor. oversized_drawable: needs a 3D tool.
+      return [];
+  }
+}
+
+/**
+ * Apply every fix that needs no decision: renumber collisions, trim extra textures,
+ * optimise oversized / mipmap-less textures. Returns the count and updated items.
+ */
+export async function fixAll(ctx: FixContext): Promise<{ count: number; items: ClothItem[] }> {
+  let items = ctx.items;
+  let count = 0;
+
+  // Renumber colliding items to the next free number, one at a time so each sees the last.
+  for (const item of items.filter((i) => i.findings.some((f) => f.code === 'slot_collision'))) {
+    const current = items.find((i) => i.id === item.id)!;
+    const stillColliding = items.some(
+      (o) => o.id !== current.id && o.gender === current.gender && o.slot === current.slot && o.drawable_index === current.drawable_index
+    );
+    if (!stillColliding) continue;
+    const idx = nextFreeIndex(items, current);
+    items = update(items, current.id, (i) => ({ ...i, drawable_index: idx }));
+    count++;
+  }
+
+  items = items.map((i) => {
+    if (i.textures.length > MAX_TEXTURES) {
+      count++;
+      return { ...i, textures: i.textures.slice(0, MAX_TEXTURES) };
+    }
+    return i;
+  });
+
+  const textureFixes = items.flatMap((i) =>
+    i.findings
+      .filter((f) => f.target && ['oversized_texture', 'texture_too_large', 'texture_no_mipmaps'].includes(f.code))
+      .map((f) => ({ id: i.id, path: f.target! }))
+  );
+  const done = new Set<string>();
+  for (const { id, path } of textureFixes) {
+    if (done.has(path)) continue;
+    done.add(path);
+    try {
+      const apply = await optimiseTexture({ ...ctx, items }, id, path);
+      items = apply(items);
+      count++;
+    } catch (err) {
+      ctx.log(`Could not optimise ${path}: ${String(err)}`, 'error');
+    }
+  }
+
+  await ctx.commit(items);
+  return { count, items };
+}

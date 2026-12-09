@@ -1,0 +1,60 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --bg-main: #18181b;
+    --bg-surface: #202023;
+    --bg-surface-elevated: #27272a;
+    --border-subtle: #333338;
+    --border-active: #4f4f56;
+    --text-primary: #f4f4f5;
+    --text-secondary: #a1a1aa;
+    --text-muted: #71717a;
+    --accent: #2563eb;
+    --accent-hover: #1d4ed8;
+  }
+
+  body {
+    background-color: var(--bg-main);
+    color: var(--text-primary);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    user-select: none;
+    overflow: hidden;
+    font-size: 13px;
+  }
+}
+
+/* Dense desktop scrollbar */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: #18181b;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #3f3f46;
+  border-radius: 2px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #52525b;
+}
+
+/* Indeterminate activity bar in the status strip */
+@keyframes ocs-progress {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+
+/* WardrobeV logo chromatic glitch (matches irisyle.live [PI] logo) */
+@keyframes glitchShift {
+  0%, 100% { opacity: 1; transform: translate(0); }
+  92% { opacity: 1; transform: translate(0); }
+  93% { opacity: 0.85; transform: translate(-3px, 1px); }
+  94% { opacity: 1; transform: translate(2px, -1px); }
+  95% { opacity: 0.9; transform: translate(-1px); }
+  96% { opacity: 1; transform: translate(0); }
+}

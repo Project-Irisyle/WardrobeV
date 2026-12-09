@@ -1,0 +1,219 @@
+import React, { useMemo, useState } from 'react';
+import { ChevronDown, ChevronRight, FolderOpen, Glasses, Search, Shirt, Trash2, UserPlus } from 'lucide-react';
+import { ClothItem, PedGender, SLOT_INFO } from '../types/cloth';
+
+export type FilterMode = 'all' | 'conflicts' | 'warnings';
+export type SelectMode = 'single' | 'toggle' | 'range';
+
+interface DrawableListProps {
+  items: ClothItem[]; // already filtered by search / filter mode
+  totalCount: number;
+  conflictCount: number;
+  findingCount: number;
+  selectedId: string | null;
+  selectedIds: Set<string>;
+  onSelect: (id: string, mode: SelectMode, orderedIds: string[]) => void;
+  onAdd: (gender: 'male' | 'female') => void;
+  onRemove: () => void;
+  onImportFolder: () => void;
+  searchQuery: string;
+  onSearchChange: (q: string) => void;
+  filterMode: FilterMode;
+  onFilterModeChange: (m: FilterMode) => void;
+}
+
+const PEDS: { gender: PedGender; label: string; colour: string }[] = [
+  { gender: 'male', label: 'mp_m_freemode_01', colour: 'text-[#60a5fa]' },
+  { gender: 'female', label: 'mp_f_freemode_01', colour: 'text-[#f472b6]' },
+];
+
+const statusDot = (item: ClothItem) =>
+  item.status === 'conflict'
+    ? 'bg-red-500'
+    : item.status === 'missing_textures'
+    ? 'bg-amber-500'
+    : item.status === 'warning'
+    ? 'bg-amber-300'
+    : 'bg-emerald-500';
+
+export const DrawableList: React.FC<DrawableListProps> = ({
+  items,
+  totalCount,
+  conflictCount,
+  findingCount,
+  selectedId,
+  selectedIds,
+  onSelect,
+  onAdd,
+  onRemove,
+  onImportFolder,
+  searchQuery,
+  onSearchChange,
+  filterMode,
+  onFilterModeChange,
+}) => {
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const toggle = (key: string) =>
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+
+  // ped -> slot groups, in game order; unknown items at the end of each ped.
+  const groups = useMemo(
+    () =>
+      PEDS.map((ped) => {
+        const pedItems = items.filter((i) => i.gender === ped.gender);
+        const slots = [...SLOT_INFO.map((s) => ({ slot: s.slot, title: `${s.code} · ${s.name}` })), { slot: 'unknown' as const, title: 'Unrecognised' }]
+          .map((s) => ({ ...s, items: pedItems.filter((i) => i.slot === s.slot) }))
+          .filter((s) => s.items.length > 0);
+        return { ...ped, count: pedItems.length, slots };
+      }),
+    [items]
+  );
+
+  // Visible order, for Shift-click range selection.
+  const orderedIds = useMemo(() => {
+    const ids: string[] = [];
+    for (const ped of groups) {
+      if (collapsed.has(ped.gender)) continue;
+      for (const s of ped.slots) if (!collapsed.has(`${ped.gender}:${s.slot}`)) ids.push(...s.items.map((i) => i.id));
+    }
+    return ids;
+  }, [groups, collapsed]);
+
+  const removeCount = selectedIds.size > 0 ? selectedIds.size : selectedId ? 1 : 0;
+  const chip = (mode: FilterMode, label: string, active: string) => (
+    <button
+      onClick={() => onFilterModeChange(mode)}
+      className={`px-1.5 py-0.5 rounded ${filterMode === mode ? active : 'text-[#a1a1aa] hover:text-white'}`}
+    >
+      {label}
+    </button>
+  );
+
+  return (
+    <div className="h-full flex flex-col bg-[#1b1b1e] text-[12px] min-w-0">
+      {/* Group-box header, like Durty's "Drawables" box */}
+      <div className="px-2.5 pt-2 pb-1.5 border-b border-[#2d2d32] space-y-1.5">
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] font-semibold text-[#a1a1aa] uppercase tracking-wider">Drawables</span>
+          <span className="font-mono text-[10px] text-[#71717a]">
+            {items.length === totalCount ? totalCount : `${items.length} / ${totalCount}`}
+          </span>
+        </div>
+        <div className="relative">
+          <Search className="w-3.5 h-3.5 absolute left-2 top-1/2 -translate-y-1/2 text-[#71717a]" />
+          <input
+            type="text"
+            placeholder="Filter name, number, hash..."
+            value={searchQuery}
+            onChange={(e) => onSearchChange(e.target.value)}
+            className="w-full bg-[#252528] border border-[#38383e] rounded pl-7 pr-2 py-1 text-[11px] text-white placeholder-[#71717a] focus:outline-none focus:border-[#3b82f6]"
+          />
+        </div>
+        <div className="flex items-center bg-[#252528] rounded border border-[#38383e] p-0.5 text-[10px] w-fit">
+          {chip('all', 'All', 'bg-[#3b82f6] text-white')}
+          {chip('conflicts', `Conflicts ${conflictCount}`, 'bg-red-600 text-white')}
+          {chip('warnings', `Findings ${findingCount}`, 'bg-amber-600 text-white')}
+        </div>
+      </div>
+
+      {/* List */}
+      <div className="flex-1 overflow-y-auto py-1 select-none">
+        {totalCount === 0 ? (
+          <div className="p-4 text-center text-[#71717a] space-y-3">
+            <p className="text-[11px] leading-relaxed">No drawables yet. Add .ydd files for a ped, or import a whole folder.</p>
+            <button onClick={onImportFolder} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#2b2b30] hover:bg-[#38383f] text-[#e4e4e7] border border-[#3f3f46] text-[11px]">
+              <FolderOpen className="w-3.5 h-3.5" /> Import Folder
+            </button>
+          </div>
+        ) : items.length === 0 ? (
+          <div className="p-4 text-center text-[11px] text-[#71717a]">Nothing matches the filter.</div>
+        ) : (
+          groups.map((ped) =>
+            ped.count === 0 ? null : (
+              <div key={ped.gender}>
+                <button
+                  onClick={() => toggle(ped.gender)}
+                  className="w-full flex items-center gap-1 px-2 py-1 hover:bg-[#25252a] text-[#d4d4d8]"
+                >
+                  {collapsed.has(ped.gender) ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  <span className={`font-mono text-[11px] font-semibold ${ped.colour}`}>{ped.label}</span>
+                  <span className="ml-auto font-mono text-[10px] text-[#71717a]">{ped.count}</span>
+                </button>
+                {!collapsed.has(ped.gender) &&
+                  ped.slots.map((s) => {
+                    const key = `${ped.gender}:${s.slot}`;
+                    return (
+                      <div key={key}>
+                        <button
+                          onClick={() => toggle(key)}
+                          className="w-full flex items-center gap-1 pl-5 pr-2 py-0.5 hover:bg-[#25252a] text-[#a1a1aa]"
+                        >
+                          {collapsed.has(key) ? <ChevronRight className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                          <span className="text-[11px] truncate">{s.title}</span>
+                          <span className="ml-auto font-mono text-[10px] text-[#71717a]">{s.items.length}</span>
+                        </button>
+                        {!collapsed.has(key) &&
+                          s.items.map((item) => {
+                            const isActive = item.id === selectedId;
+                            const isChecked = selectedIds.has(item.id);
+                            const Icon = item.slot.startsWith('prop_') ? Glasses : Shirt;
+                            return (
+                              <div
+                                key={item.id}
+                                onClick={(e) => onSelect(item.id, e.shiftKey ? 'range' : e.ctrlKey || e.metaKey ? 'toggle' : 'single', orderedIds)}
+                                title={item.drawable_file.path}
+                                className={`flex items-center gap-1.5 pl-9 pr-2 py-[3px] cursor-pointer ${
+                                  isActive
+                                    ? 'bg-[#264f78] text-white'
+                                    : isChecked
+                                    ? 'bg-[#222a36] text-[#e4e4e7]'
+                                    : 'hover:bg-[#202024] text-[#d4d4d8]'
+                                }`}
+                              >
+                                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDot(item)}`} />
+                                <Icon className="w-3 h-3 shrink-0 text-[#71717a]" />
+                                <span className="font-mono text-[11px] text-[#71717a] shrink-0">#{String(item.drawable_index).padStart(3, '0')}</span>
+                                <span className="truncate text-[11px]">{item.label || item.drawable_file.filename}</span>
+                                <span className="ml-auto flex items-center gap-1 shrink-0">
+                                  {item.first_person_path && <span className="text-[9px] px-1 rounded bg-[#27272a] text-[#a1a1aa]">1P</span>}
+                                  <span className="font-mono text-[10px] text-[#71717a]" title="Textures">
+                                    {item.textures.length}
+                                  </span>
+                                </span>
+                              </div>
+                            );
+                          })}
+                      </div>
+                    );
+                  })}
+              </div>
+            )
+          )
+        )}
+      </div>
+
+      {/* Durty-style action strip under the list */}
+      <div className="flex items-center gap-1 p-1.5 border-t border-[#2d2d32] bg-[#1e1e21]">
+        <button onClick={() => onAdd('male')} className="flex-1 flex items-center justify-center gap-1 px-1.5 py-1 rounded hover:bg-[#2b2b30] text-[#d4d4d8] text-[11px]" title="Add drawables for mp_m_freemode_01">
+          <UserPlus className="w-3.5 h-3.5 text-[#60a5fa]" /> Male
+        </button>
+        <button onClick={() => onAdd('female')} className="flex-1 flex items-center justify-center gap-1 px-1.5 py-1 rounded hover:bg-[#2b2b30] text-[#d4d4d8] text-[11px]" title="Add drawables for mp_f_freemode_01">
+          <UserPlus className="w-3.5 h-3.5 text-[#f472b6]" /> Female
+        </button>
+        <button
+          onClick={onRemove}
+          disabled={removeCount === 0}
+          className="flex-1 flex items-center justify-center gap-1 px-1.5 py-1 rounded hover:bg-red-900/50 text-[#d4d4d8] text-[11px] disabled:opacity-40 disabled:hover:bg-transparent"
+          title="Remove the selected drawables from the project (files are not deleted)"
+        >
+          <Trash2 className="w-3.5 h-3.5" /> Remove{removeCount > 1 ? ` ${removeCount}` : ''}
+        </button>
+      </div>
+    </div>
+  );
+};

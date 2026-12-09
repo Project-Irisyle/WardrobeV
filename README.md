@@ -1,0 +1,82 @@
+<p align="center">
+  <img src="public/wardrobev-logo.png" alt="WardrobeV" width="140" />
+</p>
+
+<h1 align="center">WardrobeV</h1>
+
+<p align="center">
+  A modern desktop studio for building, previewing, and exporting GTA V addon clothing packs for <strong>FiveM</strong>, <strong>alt:V</strong>, and <strong>Singleplayer</strong>.
+</p>
+
+<p align="center">
+  Built by <a href="https://irisyle.live">Project Irisyle</a>
+</p>
+
+---
+
+## Features
+
+### Clothing & Prop Management
+- **Project Files**: Create, open, and save your work (`.ocproj`), with automatic detection of missing files.
+- **Flexible Importing**: Import an entire folder at once, or add individual Male (`mp_m_freemode_01`) and Female (`mp_f_freemode_01`) `.ydd` drawables. Matching `.ytd` textures and first-person models (`*_1.ydd`) in the same folder are automatically paired.
+- **Full Slot Coverage**: Supports all **12 ped components** and all **13 prop anchors** (`p_head` through `p_ph_r_hand`).
+- **Detailed Inspector**:
+  - Custom labels (for your own organization), component/prop slot, ped gender, slot index, and normal (`_u` / `_uni`) vs. skin (`_r` / `_whi`) body type.
+  - Add, remove, and reorder textures (order automatically assigns letters `a`–`z`).
+  - First-person alternate model support.
+  - Game flags (`ePedCompFlags`), cloth/footstep audio, high-heel height, hair shrink, hair-under-prop scale, prop render flags (`PRF_ALPHA`, `PRF_DECAL`, `PRF_CUTOUT`), and raw expression modifiers.
+
+### Health Checks & One-Click Fixes
+- Automatically detects slot collisions, missing or excess textures (>26), guessed gender, unrecognised filenames, missing files, oversized files (>16 MB FiveM streaming warning), missing mipmaps, and textures over 2048 px.
+- Every finding includes contextual **Fix** buttons, plus **Fix All** to automatically renumber collisions, trim excess textures, downscale oversized textures, and regenerate mipmaps.
+- **Non-destructive**: Optimized and edited textures are saved as new copies—your original files are never overwritten, and you can revert at any time.
+
+### Texture Studio
+- Built-in layered editor for customizing clothing textures with **images**, **text** (with outline and font styling), and **patches** (rectangles and ellipses).
+- Supports move, scale, rotate, opacity, blend modes (`Normal`, `Multiply`, `Screen`, `Overlay`), and full undo/redo.
+- **Live 3D Preview** shows your edits directly on the ped in real time.
+- Preserves secondary maps (normal, specular, palette) inside multi-texture `.ytd` files and keeps your editable layers saved inside the project.
+
+### Tattoos & Badges
+- Import PNG, JPG, BMP, TGA, or `.ytd` designs.
+- Choose body zone (`Torso`, `Head`, `Left/Right Arm`, `Left/Right Leg`), ped gender (`Male`, `Female`, or `Both`), and type (`Tattoo` on skin or `Badge` on clothing).
+- Drag directly on the zone UV grid to position, scale, and rotate.
+
+### Interactive 3D Ped Preview
+- Preview your clothing on real GTA V Male and Female freemode peds with orbit, pan, zoom, camera presets (`Front`, `Side`, `Back`, `Focus`), turntable rotation, wireframe/clay toggles, and multi-texture switching.
+- Pop the 3D viewport out into a **separate window** (`F11`) for multi-monitor setups.
+
+### Multi-Platform Export
+- **FiveM**: Generates `fxmanifest.lua`, per-ped shop `.meta`, binary `.ymt`, organized `stream/[male|female]/<component>/` assets, first-person alternates (`PED_FIRST_PERSON_ALTERNATE_DATA`), and tattoo overlays (`PED_OVERLAY_FILE`, `TATTOO_SHOP_DLC_FILE`).
+  - **Optional In-Game Clothing Inspector**: Adds `/clothinspector` to browse and equip every drawable, texture variation, and tattoo in your pack in-game using FiveM's collection natives.
+- **alt:V**: Generates `resource.toml`, `stream.toml`, `stream/<pack>_<gender>.rpf/` folders, and tattoos.
+- **Singleplayer**: Builds a ready-to-install `dlc.rpf` with `content.xml`, `setup2.xml`, metadata, and per-gender RPFs.
+- **Folders**: Exports cleanly renamed files only.
+- **Automatic Addon Splitting**: Drawables are numbered contiguously from `000` per component and gender, and packs exceeding 256 drawables per slot (or 255 total props per gender) are automatically split into additional addons.
+
+---
+
+## Getting Started
+
+1. **Launch WardrobeV**.
+2. *(Optional, for 3D Preview)* Open **Tools → GTA V Setup & Base Ped Extraction**, locate your GTA V (Legacy) folder, and extract the base freemode ped meshes.
+3. Click **Import Folder** (or **+ Male** / **+ Female**) to load your `.ydd` and `.ytd` files.
+4. Review any items flagged under **Findings**, or click **Fix All** to automatically resolve collisions and texture issues.
+5. Customize textures in **Texture Studio** or switch to the **Tattoos** tab to add overlays.
+6. Click **Export** (or **Build project**), choose your target platform (**FiveM**, **alt:V**, **Singleplayer**, or **Folders**), and pick an output directory.
+
+### Keyboard Shortcuts
+| Shortcut | Action |
+| :--- | :--- |
+| `Ctrl + O` | Import clothing folder |
+| `Ctrl + Shift + O` | Open project |
+| `Ctrl + S` | Save project |
+| `Ctrl + Shift + S` | Save project as |
+| `Ctrl + 3` | Toggle 3D Ped Viewport |
+| `F11` | Pop out / dock 3D Ped Viewport |
+
+---
+
+## Contributing & Developers
+
+Want to build WardrobeV from source, explore the architecture, or submit a pull request? See [CONTRIBUTING.md](CONTRIBUTING.md).

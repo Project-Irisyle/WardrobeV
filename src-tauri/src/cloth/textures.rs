@@ -1,0 +1,236 @@
+//! Texture operations backed by rage_bridge: optimise (downscale + mipmaps), inspect,
+//! decode to PNG for Texture Studio, and encode edited PNGs back into .ytd files.
+//! Generated files go to %LOCALAPPDATA%/OpenClothStudio/generated; originals are never touched.
+
+use super::bridge;
+use super::optimizer::TextureInfo;
+use super::types::*;
+use base64::Engine;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Largest texture edge we accept without a finding (and the default optimise target).
+pub const MAX_RECOMMENDED_DIM: u32 = 2048;
+
+#[derive(Debug, Clone, Deserialize)]
+struct InspectResponse {
+    status: String,
+    error: Option<String>,
+    #[serde(default)]
+    textures: Vec<TextureInfo>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct OpResponse {
+    status: String,
+    error: Option<String>,
+    output_path: String,
+    #[serde(default)]
+    textures: Vec<TextureInfo>,
+    data_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GeneratedTexture {
+    pub path: String,
+    pub size_bytes: u64,
+    pub textures: Vec<TextureInfo>,
+}
+
+pub fn generated_dir() -> PathBuf {
+    let base = std::env::var("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|_| std::env::temp_dir());
+    let dir = base.join("WardrobeV").join("generated");
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
+fn unique_name(stem: &str, ext: &str) -> PathBuf {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let safe: String = stem.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' }).collect();
+    generated_dir().join(format!("{}_{:x}.{}", safe, nanos, ext))
+}
+
+fn op(args: &[&str]) -> Result<OpResponse, String> {
+    let resp: OpResponse = bridge::run(args)?;
+    if resp.status != "ok" {
+        return Err(resp.error.unwrap_or_else(|| "Texture operation failed".to_string()));
+    }
+    Ok(resp)
+}
+
+fn generated(resp: OpResponse) -> Result<GeneratedTexture, String> {
+    let size = fs::metadata(&resp.output_path).map_err(|e| e.to_string())?.len();
+    Ok(GeneratedTexture { path: resp.output_path, size_bytes: size, textures: resp.textures })
+}
+
+/// Shrink textures above `max_dim` and rebuild all mipmaps into a new .ytd.
+pub fn optimise(path: &str, max_dim: u32) -> Result<GeneratedTexture, String> {
+    let stem = Path::new(path).file_stem().and_then(|s| s.to_str()).unwrap_or("texture");
+    let out = unique_name(stem, "ytd");
+    let out_s = out.to_string_lossy().to_string();
+    generated(op(&["optimize-ytd", path, &out_s, &max_dim.to_string()])?)
+}
+
+/// Decode the diffuse texture of a .ytd (or read an image file, including TGA) as a data URL.
+pub fn to_data_url(path: &str) -> Result<String, String> {
+    let lower = path.to_ascii_lowercase();
+    if lower.ends_with(".ytd") || lower.ends_with(".tga") {
+        let out = unique_name("preview", "png");
+        let out_s = out.to_string_lossy().to_string();
+        let cmd = if lower.ends_with(".ytd") { "ytd-to-png" } else { "image-to-png" };
+        let resp = op(&[cmd, path, &out_s]);
+        let _ = fs::remove_file(&out);
+        return resp?.data_url.ok_or_else(|| "No image data".to_string());
+    }
+    let mime = if lower.ends_with(".png") {
+        "image/png"
+    } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+        "image/jpeg"
+    } else if lower.ends_with(".webp") {
+        "image/webp"
+    } else if lower.ends_with(".bmp") {
+        "image/bmp"
+    } else {
+        return Err(format!("Unsupported image type: {}", path));
+    };
+    let bytes = fs::read(path).map_err(|e| format!("{}: {}", path, e))?;
+    Ok(format!("data:{};base64,{}", mime, base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
+
+/// Encode a Texture Studio result (PNG data URL) into a new .ytd that replaces `original_ytd`,
+/// keeping the original texture's internal name, compression family, maximum size, and any
+/// secondary textures (normal/specular/palette) that share the dictionary.
+pub fn save_png_as_ytd(png_data_url: &str, original_ytd: &str) -> Result<GeneratedTexture, String> {
+    let b64 = png_data_url
+        .split_once("base64,")
+        .map(|(_, b)| b)
+        .ok_or("Expected a base64 PNG data URL")?;
+    let png = base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| e.to_string())?;
+    let png_path = unique_name("studio", "png");
+    fs::write(&png_path, png).map_err(|e| e.to_string())?;
+
+    let stem = Path::new(original_ytd).file_stem().and_then(|s| s.to_str()).unwrap_or("texture");
+    let out = unique_name(&format!("{}_studio", stem), "ytd");
+    let (png_s, out_s) = (png_path.to_string_lossy().to_string(), out.to_string_lossy().to_string());
+    let result = if original_ytd.to_ascii_lowercase().ends_with(".ytd") && Path::new(original_ytd).is_file() {
+        op(&["replace-ytd-texture", original_ytd, &png_s, &out_s, "0"])
+    } else {
+        op(&["image-to-ytd", &png_s, &out_s, "diffuse", "auto", &MAX_RECOMMENDED_DIM.to_string()])
+    };
+    let _ = fs::remove_file(&png_path);
+    generated(result?)
+}
+
+pub fn inspect(path: &str) -> Result<Vec<TextureInfo>, String> {
+    let mut all = inspect_many(&[path.to_string()])?;
+    all.pop().unwrap_or_else(|| Err("No result".to_string()))
+}
+
+/// One bridge process per chunk of paths (keeps command lines under Windows' limit).
+pub fn inspect_many(paths: &[String]) -> Result<Vec<Result<Vec<TextureInfo>, String>>, String> {
+    let mut out = Vec::with_capacity(paths.len());
+    for chunk in paths.chunks(60) {
+        let mut args: Vec<&str> = vec!["inspect-ytds"];
+        args.extend(chunk.iter().map(String::as_str));
+        let results: Vec<InspectResponse> = bridge::run(&args)?;
+        out.extend(results.into_iter().map(|r| {
+            if r.status == "ok" {
+                Ok(r.textures)
+            } else {
+                Err(r.error.unwrap_or_else(|| "unreadable".to_string()))
+            }
+        }));
+    }
+    Ok(out)
+}
+
+/// Add mipmap / resolution / readability findings to every texture. Best effort:
+/// if the bridge is unavailable the items are returned unchanged.
+pub fn annotate(items: &mut [ClothItem]) -> Result<(), String> {
+    let paths: Vec<String> = items
+        .iter()
+        .flat_map(|i| i.textures.iter().map(|t| t.file.path.clone()))
+        .collect();
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let results = inspect_many(&paths)?;
+    let mut by_path = std::collections::HashMap::new();
+    for (p, r) in paths.into_iter().zip(results) {
+        by_path.insert(p, r);
+    }
+
+    for item in items.iter_mut() {
+        item.findings.retain(|f| {
+            !matches!(
+                f.code,
+                FindingCode::TextureNoMipmaps | FindingCode::TextureTooLarge | FindingCode::TextureUnreadable
+            )
+        });
+        for tex in &item.textures {
+            match by_path.get(&tex.file.path) {
+                Some(Ok(infos)) => {
+                    let no_mips: Vec<&str> = infos
+                        .iter()
+                        .filter(|t| t.mip_levels <= 1 && t.width > 4 && t.height > 4)
+                        .map(|t| t.name.as_str())
+                        .collect();
+                    if !no_mips.is_empty() {
+                        item.findings.push(Finding::on(
+                            FindingCode::TextureNoMipmaps,
+                            &tex.file.path,
+                            format!("{}: no mipmaps (shimmers at a distance)", tex.file.filename),
+                        ));
+                    }
+                    if let Some(big) = infos.iter().find(|t| t.width.max(t.height) > MAX_RECOMMENDED_DIM) {
+                        item.findings.push(Finding::on(
+                            FindingCode::TextureTooLarge,
+                            &tex.file.path,
+                            format!(
+                                "{}: {}x{} is larger than the recommended {} px",
+                                tex.file.filename, big.width, big.height, MAX_RECOMMENDED_DIM
+                            ),
+                        ));
+                    }
+                }
+                Some(Err(e)) => item.findings.push(Finding::on(
+                    FindingCode::TextureUnreadable,
+                    &tex.file.path,
+                    format!("{}: could not be read ({})", tex.file.filename, e),
+                )),
+                None => {}
+            }
+        }
+    }
+    refresh_status(items);
+    Ok(())
+}
+
+/// Mark items whose files have disappeared (e.g. a project moved to another PC).
+pub fn check_missing_files(items: &mut [ClothItem]) {
+    for item in items.iter_mut() {
+        item.findings.retain(|f| f.code != FindingCode::MissingFile);
+        let mut missing: Vec<String> = Vec::new();
+        if !Path::new(&item.drawable_file.path).is_file() {
+            missing.push(item.drawable_file.path.clone());
+        }
+        for t in &item.textures {
+            if !Path::new(&t.file.path).is_file() {
+                missing.push(t.file.path.clone());
+            }
+        }
+        if let Some(fp) = &item.first_person_path {
+            if !Path::new(fp).is_file() {
+                missing.push(fp.clone());
+            }
+        }
+        for m in missing {
+            item.findings.push(Finding::new(FindingCode::MissingFile, format!("File not found: {}", m)));
+        }
+    }
+    refresh_status(items);
+}

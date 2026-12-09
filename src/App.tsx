@@ -1,0 +1,749 @@
+import { useState, useMemo, useEffect, useRef } from 'react';
+import { MenuBar, Workspace } from './components/MenuBar';
+import { TextureStudio } from './components/TextureStudio';
+import { TattooWorkspace } from './components/TattooWorkspace';
+import { FixContext, fixAll } from './lib/fixes';
+import { DrawableList, FilterMode, SelectMode } from './components/DrawableList';
+import { ResizeHandle, usePaneSize } from './components/Resizable';
+import { StatusBar } from './components/StatusBar';
+import { InspectorPanel } from './components/InspectorPanel';
+import { ConsoleLog, LogEntry } from './components/ConsoleLog';
+import { ExportModal } from './components/ExportModal';
+import { JoaatModal } from './components/JoaatModal';
+import { GameSetupModal, GameStatus } from './components/GameSetupModal';
+import { PedViewport } from './components/PedViewport';
+import { StandaloneViewport } from './components/StandaloneViewport';
+import { isTauri, tauriInvoke } from './lib/tauri';
+import {
+  ClothItem,
+  ClothTexture,
+  ExportFormat,
+  ExportRequest,
+  ExportResult,
+  PedGender,
+  Project,
+  ProjectSettings,
+  ScanResponse,
+  Tattoo,
+} from './types/cloth';
+
+const DEFAULT_SETTINGS: ProjectSettings = {
+  pack_name: 'addon_cloth_pack',
+  target_folder: '',
+  format: 'five_m_resource',
+  include_inspector: false,
+};
+
+const SYNC_CHANNEL = 'opencloth_viewport_sync';
+
+// This webview is the dedicated pop-out viewport window.
+const isStandaloneViewport =
+  typeof window !== 'undefined' &&
+  (window.location.search.includes('mode=viewport') || window.location.hash.includes('viewport'));
+
+export function App() {
+  return isStandaloneViewport ? <StandaloneViewport /> : <MainWindow />;
+}
+
+let logCounter = 0;
+
+/** `initialItems` is only used by tests / layout checks; the app starts empty. */
+export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] } = {}) {
+  const [items, setItems] = useState<ClothItem[]>(initialItems);
+  const [tattoos, setTattoos] = useState<Tattoo[]>([]);
+  const [settings, setSettings] = useState<ProjectSettings>(DEFAULT_SETTINGS);
+  const [projectPath, setProjectPath] = useState<string | null>(null);
+  const [isDirty, setIsDirty] = useState(false);
+  const [workspace, setWorkspace] = useState<Workspace>('clothing');
+  const [studio, setStudio] = useState<{ itemId: string; textureIndex: number } | null>(null);
+  // Track the last clean state snapshot so React 19 StrictMode double-effects never falsely mark dirty.
+  const cleanSnapshotRef = useRef({ items, tattoos, settings });
+  const [selectedGender, setSelectedGender] = useState<PedGender>('male');
+  const [selectedId, setSelectedId] = useState<string | null>(initialItems[0]?.id ?? null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [activeTextureIndex, setActiveTextureIndex] = useState<number>(0);
+
+  // Derived, so it always reflects the latest item data (e.g. after a re-index).
+  const selectedItem = useMemo(
+    () => (selectedId ? items.find((i) => i.id === selectedId) ?? null : null),
+    [items, selectedId]
+  );
+
+  useEffect(() => {
+    setActiveTextureIndex(0);
+  }, [selectedId]);
+
+  useEffect(() => {
+    if (selectedItem && activeTextureIndex >= selectedItem.textures.length && selectedItem.textures.length > 0) {
+      setActiveTextureIndex(0);
+    }
+  }, [selectedItem, activeTextureIndex]);
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterMode, setFilterMode] = useState<FilterMode>('all');
+
+  // Resizable layout (sizes persist between sessions).
+  const listPane = usePaneSize('list', 300, 200, 640);
+  const viewPane = usePaneSize('viewport', 380, 260, 1000);
+  const logPane = usePaneSize('log', 120, 48, 520);
+  const [logOpen, setLogOpen] = useState(true);
+  const [busy, setBusy] = useState<string | null>(null);
+  const withBusy = async <T,>(label: string, fn: () => Promise<T>): Promise<T> => {
+    setBusy(label);
+    try {
+      return await fn();
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const [logs, setLogs] = useState<LogEntry[]>([
+    {
+      id: 'init',
+      timestamp: new Date().toLocaleTimeString(),
+      level: 'info',
+      message: 'WardrobeV initialized. Ready for project folder.',
+    },
+  ]);
+
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [exportFormat, setExportFormat] = useState<ExportFormat>('five_m_resource');
+  const [isJoaatModalOpen, setIsJoaatModalOpen] = useState(false);
+  const [isGameSetupModalOpen, setIsGameSetupModalOpen] = useState(false);
+  const [gameStatus, setGameStatus] = useState<GameStatus | null>(null);
+  const [isExporting, setIsExporting] = useState(false);
+
+  const [is3DPreviewOpen, setIs3DPreviewOpen] = useState(true);
+  const [is3DPreviewPoppedOut, setIs3DPreviewPoppedOut] = useState(false);
+
+  const addLog = (message: string, level: LogEntry['level'] = 'info') => {
+    const entry: LogEntry = {
+      id: `log-${++logCounter}`,
+      timestamp: new Date().toLocaleTimeString(),
+      level,
+      message,
+    };
+    setLogs((prev) => [entry, ...prev.slice(0, 199)]);
+  };
+
+  useEffect(() => {
+    const snap = cleanSnapshotRef.current;
+    if (snap.items === items && snap.tattoos === tattoos && snap.settings === settings) {
+      return;
+    }
+    setIsDirty(true);
+  }, [items, tattoos, settings]);
+
+  const confirmDiscard = () => !isDirty || confirm('You have unsaved changes. Discard them?');
+
+  const handleGenderChange = (gender: PedGender) => {
+    setSelectedGender(gender);
+    if (selectedItem && selectedItem.gender !== gender) setSelectedId(null);
+  };
+
+  const handleSelectItem = (item: ClothItem) => {
+    setSelectedId(item.id);
+    if (item.gender !== 'unknown' && item.gender !== selectedGender) {
+      setSelectedGender(item.gender);
+    }
+  };
+
+  // ---- Pop-out viewport window
+
+  const handleTogglePopOut = async () => {
+    if (is3DPreviewPoppedOut) {
+      try {
+        await tauriInvoke('close_popout_viewport');
+      } catch (err) {
+        console.warn('Failed to close native window:', err);
+      }
+      setIs3DPreviewPoppedOut(false);
+      setIs3DPreviewOpen(true);
+    } else {
+      // Outside Tauri a floating in-page panel is used instead of a native window.
+      if (isTauri) {
+        try {
+          await tauriInvoke('open_popout_viewport');
+        } catch (err) {
+          addLog(`Could not open the 3D viewport window: ${String(err)}`, 'error');
+          return;
+        }
+      }
+      setIs3DPreviewOpen(true);
+      setIs3DPreviewPoppedOut(true);
+    }
+  };
+
+  // Push current selection to the pop-out window whenever it changes, and answer its messages.
+  const syncRef = useRef({ gender: selectedGender, item: selectedItem, textureIndex: activeTextureIndex });
+  syncRef.current = { gender: selectedGender, item: selectedItem, textureIndex: activeTextureIndex };
+
+  useEffect(() => {
+    const channel = new BroadcastChannel(SYNC_CHANNEL);
+    channel.postMessage({ type: 'SYNC_STATE', gender: selectedGender, item: selectedItem, textureIndex: activeTextureIndex });
+    channel.close();
+  }, [selectedGender, selectedItem, activeTextureIndex]);
+
+  useEffect(() => {
+    const channel = new BroadcastChannel(SYNC_CHANNEL);
+    channel.onmessage = (event) => {
+      const data = event.data;
+      if (!data) return;
+      if (data.type === 'REQUEST_SYNC') {
+        channel.postMessage({ type: 'SYNC_STATE', ...syncRef.current });
+      } else if (data.type === 'GENDER_CHANGED') {
+        setSelectedGender(data.gender);
+        if (syncRef.current.item && syncRef.current.item.gender !== data.gender) setSelectedId(null);
+      } else if (data.type === 'DOCK_BACK' || data.type === 'POPOUT_CLOSED') {
+        setIs3DPreviewPoppedOut(false);
+        setIs3DPreviewOpen(true);
+      }
+    };
+    return () => channel.close();
+  }, []);
+
+  // ---- Game detection
+
+  const checkGame = async () => {
+    if (!isTauri) return;
+    try {
+      const res = await tauriInvoke<GameStatus>('check_game_installation');
+      setGameStatus(res);
+      if (res.found) addLog(`GTA V installation detected: ${res.game_path}`, 'info');
+      else addLog('GTA V not found automatically. Configure in Tools -> GTA V Setup.', 'warn');
+    } catch (err) {
+      addLog(`GTA V detection failed: ${String(err)}`, 'warn');
+    }
+  };
+
+  useEffect(() => {
+    checkGame();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // ---- Stats
+
+  const conflictCount = useMemo(() => items.filter((i) => i.status === 'conflict').length, [items]);
+  const findingCount = useMemo(() => items.filter((i) => i.findings.length > 0).length, [items]);
+
+  const displayedItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return items.filter((item) => {
+      if (filterMode === 'conflicts' && item.status !== 'conflict') return false;
+      if (filterMode === 'warnings' && item.findings.length === 0) return false;
+      if (q) {
+        const matches =
+          item.drawable_file.filename.toLowerCase().includes(q) ||
+          item.label.toLowerCase().includes(q) ||
+          item.drawable_index.toString().includes(q) ||
+          item.drawable_file.joaat_hex.toLowerCase().includes(q) ||
+          item.slot.toLowerCase().includes(q);
+        if (!matches) return false;
+      }
+      return true;
+    });
+  }, [items, filterMode, searchQuery]);
+
+  // ---- Project actions
+
+  const handleOpenFolder = async () => {
+    let path: string | null;
+    if (isTauri) {
+      try {
+        path = await tauriInvoke<string | null>('select_folder');
+      } catch (err) {
+        addLog(`Folder picker failed: ${String(err)}`, 'error');
+        return;
+      }
+    } else {
+      addLog('Opening folders needs the desktop app (npm run tauri dev).', 'warn');
+      return;
+    }
+    if (!path?.trim()) return;
+
+    addLog(`Scanning directory '${path}'...`, 'info');
+    try {
+      const res = await withBusy('Scanning folder and checking textures...', () =>
+        tauriInvoke<ScanResponse>('scan_cloth_folder', { path: path!.trim() })
+      );
+      if (res.items.length === 0) {
+        addLog(`No valid .ydd clothing drawables found in '${path}'.`, 'warn');
+        return;
+      }
+      const known = new Set(items.map((i) => i.id));
+      const fresh = res.items.filter((i) => !known.has(i.id));
+      const merged = items.length === 0 ? res.items : await tauriInvoke<ClothItem[]>('refresh_items', { items: [...items, ...fresh] });
+      setItems(merged);
+      setSelectedIds(new Set());
+      setSelectedId((fresh[0] ?? res.items[0]).id);
+      addLog(
+        `Loaded ${res.items.length} drawables, ${res.summary.total_textures} textures (${res.summary.conflicts_count} conflicts).`,
+        res.summary.conflicts_count > 0 ? 'warn' : 'success'
+      );
+      if (res.orphaned_textures.length > 0) {
+        addLog(`${res.orphaned_textures.length} texture file(s) did not match any drawable.`, 'warn');
+      }
+    } catch (err) {
+      addLog(`Failed to scan folder: ${String(err)}`, 'error');
+    }
+  };
+
+  const handleBrowseFolder = async (): Promise<string | null> => {
+    try {
+      return await tauriInvoke<string | null>('select_folder');
+    } catch {
+      return null;
+    }
+  };
+
+  const handleSelectGameFolder = async (): Promise<string | null> => {
+    try {
+      return await tauriInvoke<string | null>('select_gta_directory');
+    } catch {
+      return null;
+    }
+  };
+
+  const handleExtractGameAssets = async (customPath?: string): Promise<string> => {
+    addLog('Extracting decryption keys and base ped meshes from GTA5.exe...', 'info');
+    try {
+      const res = await tauriInvoke<string>('extract_base_game_assets', { customPath });
+      addLog(res, 'success');
+      return res;
+    } catch (err) {
+      addLog(`Key extraction error: ${String(err)}`, 'error');
+      throw err;
+    }
+  };
+
+  const resetProject = (project: Project | null, path: string | null) => {
+    const nextItems = project?.items ?? [];
+    const nextTattoos = project?.tattoos ?? [];
+    const nextSettings = { ...DEFAULT_SETTINGS, ...(project?.settings ?? {}) };
+    cleanSnapshotRef.current = { items: nextItems, tattoos: nextTattoos, settings: nextSettings };
+    setItems(nextItems);
+    setTattoos(nextTattoos);
+    setSettings(nextSettings);
+    setProjectPath(path);
+    setIsDirty(false);
+    setSelectedId(nextItems[0]?.id ?? null);
+    setSelectedIds(new Set());
+    setStudio(null);
+  };
+
+  const handleCloseProject = () => {
+    if (!confirmDiscard()) return;
+    resetProject(null, null);
+    addLog('Started a new, empty project.', 'info');
+  };
+
+  const handleOpenProject = async () => {
+    if (!confirmDiscard()) return;
+    try {
+      const path = await tauriInvoke<string | null>('pick_project_file', { save: false });
+      if (!path) return;
+      const project = await tauriInvoke<Project>('load_project', { path });
+      resetProject(project, path);
+      const missing = project.items.filter((i) => i.findings.some((f) => f.code === 'missing_file')).length;
+      addLog(`Opened ${path} (${project.items.length} drawables, ${project.tattoos.length} tattoos).`, 'success');
+      if (missing > 0) addLog(`${missing} item(s) reference files that no longer exist.`, 'warn');
+    } catch (err) {
+      addLog(`Could not open project: ${String(err)}`, 'error');
+    }
+  };
+
+  const saveTo = async (path: string) => {
+    const project: Project = { version: 1, items, tattoos, settings };
+    await tauriInvoke('save_project', { path, project });
+    cleanSnapshotRef.current = { items, tattoos, settings };
+    setProjectPath(path);
+    setIsDirty(false);
+    addLog(`Saved ${path}`, 'success');
+  };
+
+  const handleSaveProjectAs = async () => {
+    try {
+      const path = await tauriInvoke<string | null>('pick_project_file', {
+        save: true,
+        defaultName: `${settings.pack_name || 'clothing_project'}.ocproj`,
+      });
+      if (path) await saveTo(path.toLowerCase().endsWith('.ocproj') ? path : `${path}.ocproj`);
+    } catch (err) {
+      addLog(`Save failed: ${String(err)}`, 'error');
+    }
+  };
+
+  const handleSaveProject = async () => {
+    if (!projectPath) return handleSaveProjectAs();
+    try {
+      await saveTo(projectPath);
+    } catch (err) {
+      addLog(`Save failed: ${String(err)}`, 'error');
+    }
+  };
+
+  const handleAddDrawables = async (gender: 'male' | 'female') => {
+    try {
+      const paths = await tauriInvoke<string[]>('pick_files', { kind: 'ydd' });
+      if (paths.length === 0) return;
+      const before = new Set(items.map((i) => i.id));
+      const next = await withBusy(`Adding ${paths.length} drawable(s)...`, () =>
+        tauriInvoke<ClothItem[]>('add_drawables', { paths, gender, items })
+      );
+      const added = next.filter((i) => !before.has(i.id));
+      setItems(next);
+      if (added[0]) setSelectedId(added[0].id);
+      addLog(
+        `Added ${added.length} ${gender} drawable(s)${paths.length > added.length ? ` (${paths.length - added.length} already in the project)` : ''}.`,
+        'success'
+      );
+    } catch (err) {
+      addLog(`Could not add drawables: ${String(err)}`, 'error');
+    }
+  };
+
+  /** Ask the backend to re-derive file names and conflict status. */
+  const applyRefresh = async (next: ClothItem[]) => {
+    setItems(next); // optimistic, so the UI responds immediately
+    try {
+      setItems(await tauriInvoke<ClothItem[]>('refresh_items', { items: next }));
+    } catch (err) {
+      addLog(`Could not update item names/status: ${String(err)}`, 'error');
+    }
+  };
+
+  const fixContext: FixContext = { items, commit: applyRefresh, log: addLog };
+
+  const handleFixAll = async () => {
+    if (items.length === 0) return addLog('Nothing to fix. Load some drawables first.', 'warn');
+    addLog('Applying automatic fixes...', 'info');
+    try {
+      const { count: n, items: updated } = await withBusy('Applying fixes...', () => fixAll(fixContext));
+      addLog(n === 0 ? 'No automatic fixes were needed.' : `Applied ${n} fix(es).`, n === 0 ? 'info' : 'success');
+      const manual = updated.filter((i) => i.findings.some((f) => ['gender_guessed', 'unrecognised_name', 'missing_file', 'oversized_drawable'].includes(f.code))).length;
+      if (manual > 0) addLog(`${manual} item(s) still need a decision from you (see the Findings box).`, 'warn');
+    } catch (err) {
+      addLog(`Fix all failed: ${String(err)}`, 'error');
+    }
+  };
+
+  const handleItemChange = (updated: ClothItem) => applyRefresh(items.map((i) => (i.id === updated.id ? updated : i)));
+
+  const handleStudioSave = (itemId: string, textureIndex: number, texture: ClothTexture) => {
+    applyRefresh(
+      items.map((i) =>
+        i.id === itemId ? { ...i, textures: i.textures.map((t, j) => (j === textureIndex ? texture : t)) } : i
+      )
+    );
+    setStudio(null);
+    addLog(`Saved Texture Studio edits to ${texture.file.filename}.`, 'success');
+  };
+
+  const handleAutoReindex = async () => {
+    if (items.length === 0) {
+      addLog('No items to re-index. Load a clothing folder first.', 'warn');
+      return;
+    }
+    const baseStr = prompt('First slot number for each component (normally 0):', '0');
+    if (baseStr === null) return;
+    const baseIndex = parseInt(baseStr, 10);
+    if (isNaN(baseIndex) || baseIndex < 0 || baseIndex > 999) {
+      addLog(`'${baseStr}' is not a valid slot number (0-999).`, 'error');
+      return;
+    }
+
+    addLog(`Re-indexing every component sequentially from #${baseIndex}...`, 'info');
+    try {
+      const resolved = await tauriInvoke<ClothItem[]>('auto_resolve_conflicts', { items, baseIndex });
+      setItems(resolved);
+      const remaining = resolved.filter((i) => i.status === 'conflict').length;
+      addLog(
+        remaining === 0 ? 'Re-indexing complete. No slot collisions remain.' : `Re-indexing complete. ${remaining} conflicts remain.`,
+        remaining === 0 ? 'success' : 'warn'
+      );
+    } catch (err) {
+      addLog(`Re-indexing failed: ${String(err)}`, 'error');
+    }
+  };
+
+  const handleValidate = () => {
+    if (items.length === 0 && tattoos.length === 0) {
+      addLog('Nothing to validate. Load a clothing folder first.', 'warn');
+      return;
+    }
+    let errors = 0;
+    let warnings = 0;
+    items.forEach((item) =>
+      item.findings.forEach((f) => {
+        const isError = ['slot_collision', 'missing_file', 'texture_unreadable'].includes(f.code);
+        addLog(`${item.drawable_file.filename}: ${f.message}`, isError ? 'error' : 'warn');
+        if (isError) errors++;
+        else warnings++;
+      })
+    );
+    if (errors === 0 && warnings === 0) addLog(`Validation passed: ${items.length} drawables, no findings.`, 'success');
+    else addLog(`Validation complete: ${errors} errors, ${warnings} warnings. Use Fix All or the Fix buttons.`, errors > 0 ? 'error' : 'warn');
+  };
+
+  const openExport = (format: ExportFormat) => {
+    setExportFormat(format);
+    setIsExportModalOpen(true);
+  };
+
+  const handleExport = async (req: Omit<ExportRequest, 'items' | 'tattoos'>) => {
+    setSettings({ pack_name: req.pack_name, target_folder: req.target_folder, format: req.format, include_inspector: req.include_inspector });
+    setIsExporting(true);
+    addLog(`Exporting '${req.pack_name}'...`, 'info');
+    try {
+      const res = await withBusy(`Building '${req.pack_name}'...`, () =>
+        tauriInvoke<ExportResult>('export_pack', { request: { ...req, items, tattoos } })
+      );
+      setIsExportModalOpen(false);
+      addLog(res.message, 'success');
+      res.warnings.forEach((w) => addLog(w, 'warn'));
+    } catch (err) {
+      addLog(`Export failed: ${String(err)}`, 'error');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleUpdateSlotIndex = (id: string, newIndex: number) => {
+    applyRefresh(items.map((item) => (item.id === id ? { ...item, drawable_index: newIndex } : item)));
+  };
+
+  const handleListSelect = (id: string, mode: SelectMode, orderedIds: string[]) => {
+    const item = items.find((i) => i.id === id);
+    if (!item) return;
+    if (mode === 'single') {
+      setSelectedIds(new Set());
+    } else if (mode === 'toggle') {
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        if (next.size === 0 && selectedId) next.add(selectedId);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      });
+    } else {
+      const anchor = selectedId ? orderedIds.indexOf(selectedId) : -1;
+      const end = orderedIds.indexOf(id);
+      const [from, to] = anchor < 0 ? [end, end] : [Math.min(anchor, end), Math.max(anchor, end)];
+      setSelectedIds(new Set(orderedIds.slice(from, to + 1)));
+      setSelectedId(id); // keep focus on the clicked item without moving the anchor logic
+      return;
+    }
+    handleSelectItem(item);
+  };
+
+  const handleRemoveSelected = () => {
+    const ids = selectedIds.size > 0 ? new Set(selectedIds) : selectedId ? new Set([selectedId]) : new Set<string>();
+    if (ids.size === 0) return;
+    if (ids.size > 1 && !confirm(`Remove ${ids.size} drawables from the project? (Files on disk are not deleted.)`)) return;
+    applyRefresh(items.filter((i) => !ids.has(i.id)));
+    if (selectedId && ids.has(selectedId)) setSelectedId(null);
+    setSelectedIds(new Set());
+    addLog(`Removed ${ids.size} drawable(s) from the project.`, 'info');
+  };
+
+  // ---- Keyboard shortcuts: Ctrl+O (open), Ctrl+3 (3D view), F11 (pop-out 3D)
+  const shortcutsRef = useRef({
+    open: handleOpenFolder,
+    popOut: handleTogglePopOut,
+    save: handleSaveProject,
+    saveAs: handleSaveProjectAs,
+    openProject: handleOpenProject,
+  });
+  shortcutsRef.current = {
+    open: handleOpenFolder,
+    popOut: handleTogglePopOut,
+    save: handleSaveProject,
+    saveAs: handleSaveProjectAs,
+    openProject: handleOpenProject,
+  };
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        if (e.shiftKey) shortcutsRef.current.saveAs();
+        else shortcutsRef.current.save();
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === 'o') {
+        e.preventDefault();
+        shortcutsRef.current.openProject();
+      } else if (mod && e.key.toLowerCase() === 'o') {
+        e.preventDefault();
+        shortcutsRef.current.open();
+      } else if ((e.ctrlKey || e.metaKey) && e.key === '3') {
+        e.preventDefault();
+        setIs3DPreviewOpen((prev) => !prev);
+      } else if (e.key === 'F11') {
+        e.preventDefault();
+        shortcutsRef.current.popOut();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  return (
+    <div className="flex flex-col h-screen w-screen bg-[#18181b] text-[#f4f4f5] select-none overflow-hidden font-sans">
+      <MenuBar
+        projectTitle={projectPath ? projectPath.split(/[\\/]/).pop()! : 'Untitled project'}
+        isDirty={isDirty}
+        workspace={workspace}
+        onWorkspaceChange={setWorkspace}
+        tattooCount={tattoos.length}
+        onNewProject={handleCloseProject}
+        onOpenProject={handleOpenProject}
+        onSaveProject={handleSaveProject}
+        onSaveProjectAs={handleSaveProjectAs}
+        onOpenFolder={handleOpenFolder}
+        onAddDrawables={handleAddDrawables}
+        onAutoReindex={handleAutoReindex}
+        onValidate={handleValidate}
+        onFixAll={handleFixAll}
+        onExport={() => openExport(settings.format)}
+        onExportFiveM={() => openExport('five_m_resource')}
+        onExportDLC={() => openExport('singleplayer_dlc')}
+        onOpenJoaat={() => setIsJoaatModalOpen(true)}
+        onOpenGameSetup={() => setIsGameSetupModalOpen(true)}
+        onCloseProject={handleCloseProject}
+        conflictCount={conflictCount}
+        totalCount={items.length}
+        is3DPreviewOpen={is3DPreviewOpen}
+        is3DPreviewPoppedOut={is3DPreviewPoppedOut}
+        onToggle3DPreview={() => setIs3DPreviewOpen(!is3DPreviewOpen)}
+        onTogglePopOut={handleTogglePopOut}
+      />
+
+      {workspace === 'tattoos' ? (
+        <TattooWorkspace tattoos={tattoos} onChange={setTattoos} onLog={addLog} />
+      ) : (
+      <div className="flex-1 flex overflow-hidden relative min-h-0">
+        <div style={{ width: listPane.size }} className="shrink-0 h-full">
+          <DrawableList
+            items={displayedItems}
+            totalCount={items.length}
+            conflictCount={conflictCount}
+            findingCount={findingCount}
+            selectedId={selectedId}
+            selectedIds={selectedIds}
+            onSelect={handleListSelect}
+            onAdd={handleAddDrawables}
+            onRemove={handleRemoveSelected}
+            onImportFolder={handleOpenFolder}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            filterMode={filterMode}
+            onFilterModeChange={setFilterMode}
+          />
+        </div>
+        <ResizeHandle axis="x" size={listPane.size} onResize={listPane.setSize} onReset={listPane.reset} />
+
+        <div className="flex-1 min-w-0 h-full">
+          <InspectorPanel
+            item={selectedItem}
+            activeTextureIndex={activeTextureIndex}
+            onSelectTexture={setActiveTextureIndex}
+            fixContext={fixContext}
+            onChange={handleItemChange}
+            onUpdateSlotIndex={handleUpdateSlotIndex}
+            onOpenStudio={(itemId, textureIndex) => setStudio({ itemId, textureIndex })}
+          />
+        </div>
+
+        {is3DPreviewOpen && !is3DPreviewPoppedOut && (
+          <>
+            <ResizeHandle axis="x" size={viewPane.size} onResize={viewPane.setSize} onReset={viewPane.reset} direction={-1} />
+            <div style={{ width: viewPane.size }} className="shrink-0 h-full">
+              <PedViewport
+                selectedItem={selectedItem}
+                selectedTextureIndex={activeTextureIndex}
+                selectedGender={selectedGender}
+                onGenderChange={handleGenderChange}
+                isPoppedOut={false}
+                onTogglePopOut={handleTogglePopOut}
+                onClose={() => setIs3DPreviewOpen(false)}
+              />
+            </div>
+          </>
+        )}
+      </div>
+      )}
+
+      {/* In-page floating panel, only when there is no native window (browser preview). */}
+      {is3DPreviewOpen && is3DPreviewPoppedOut && !isTauri && (
+        <PedViewport
+          selectedItem={selectedItem}
+          selectedTextureIndex={activeTextureIndex}
+          selectedGender={selectedGender}
+          onGenderChange={handleGenderChange}
+          isPoppedOut={true}
+          onTogglePopOut={handleTogglePopOut}
+          onClose={() => setIs3DPreviewOpen(false)}
+        />
+      )}
+
+      {logOpen && <ResizeHandle axis="y" size={logPane.size} onResize={logPane.setSize} onReset={logPane.reset} direction={-1} />}
+      <div className={logOpen ? '' : 'border-t border-[#333338]'}>
+        <ConsoleLog
+          logs={logs}
+          onClearLogs={() => setLogs([])}
+          isOpen={logOpen}
+          onToggle={() => setLogOpen(!logOpen)}
+          height={logPane.size}
+        />
+      </div>
+      <StatusBar
+        lastLog={logs[0]}
+        busy={busy}
+        drawableCount={items.length}
+        textureCount={items.reduce((n, i) => n + i.textures.length, 0)}
+        tattooCount={tattoos.length}
+        conflictCount={conflictCount}
+        onBuild={() => openExport(settings.format)}
+      />
+
+      <ExportModal
+        isOpen={isExportModalOpen}
+        initialFormat={exportFormat}
+        onClose={() => setIsExportModalOpen(false)}
+        onExport={handleExport}
+        onBrowseFolder={handleBrowseFolder}
+        isExporting={isExporting}
+        totalItemsCount={items.length}
+        conflictCount={conflictCount}
+        settings={settings}
+        tattooCount={tattoos.length}
+      />
+
+      {studio && (() => {
+        const item = items.find((i) => i.id === studio.itemId);
+        if (!item || !item.textures[studio.textureIndex]) return null;
+        return (
+          <TextureStudio
+            item={item}
+            textureIndex={studio.textureIndex}
+            onClose={() => setStudio(null)}
+            onSave={(tex) => handleStudioSave(item.id, studio.textureIndex, tex)}
+          />
+        );
+      })()}
+
+      <JoaatModal isOpen={isJoaatModalOpen} onClose={() => setIsJoaatModalOpen(false)} />
+
+      <GameSetupModal
+        isOpen={isGameSetupModalOpen}
+        onClose={() => setIsGameSetupModalOpen(false)}
+        status={gameStatus}
+        onSelectGameFolder={handleSelectGameFolder}
+        onExtractAssets={handleExtractGameAssets}
+        onRefreshStatus={checkGame}
+      />
+    </div>
+  );
+}
+
+export default App;

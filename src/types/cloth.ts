@@ -1,0 +1,335 @@
+export type PedGender = 'male' | 'female' | 'unknown';
+
+export type ComponentSlot =
+  | 'head'
+  | 'mask'
+  | 'hair'
+  | 'upper'
+  | 'lower'
+  | 'bag'
+  | 'feet'
+  | 'accessories'
+  | 'undershirt'
+  | 'body_armor'
+  | 'decals'
+  | 'tops'
+  | 'prop_head'
+  | 'prop_eyes'
+  | 'prop_ears'
+  | 'prop_mouth'
+  | 'prop_left_hand'
+  | 'prop_right_hand'
+  | 'prop_left_wrist'
+  | 'prop_right_wrist'
+  | 'prop_hip'
+  | 'prop_left_foot'
+  | 'prop_right_foot'
+  | 'prop_ph_left_hand'
+  | 'prop_ph_right_hand'
+  | 'unknown';
+
+/** Every slot with its game file prefix, in game order (components 0-11, then prop anchors 0-12). */
+export const SLOT_INFO: { slot: ComponentSlot; code: string; name: string; id: number; prop: boolean }[] = [
+  { slot: 'head', code: 'head', name: 'Head', id: 0, prop: false },
+  { slot: 'mask', code: 'berd', name: 'Masks / Beards', id: 1, prop: false },
+  { slot: 'hair', code: 'hair', name: 'Hair', id: 2, prop: false },
+  { slot: 'upper', code: 'uppr', name: 'Arms / Torso', id: 3, prop: false },
+  { slot: 'lower', code: 'lowr', name: 'Pants / Legs', id: 4, prop: false },
+  { slot: 'bag', code: 'hand', name: 'Bags / Parachutes', id: 5, prop: false },
+  { slot: 'feet', code: 'feet', name: 'Shoes', id: 6, prop: false },
+  { slot: 'accessories', code: 'teef', name: 'Chains / Ties', id: 7, prop: false },
+  { slot: 'undershirt', code: 'accs', name: 'Undershirts', id: 8, prop: false },
+  { slot: 'body_armor', code: 'task', name: 'Body Armor', id: 9, prop: false },
+  { slot: 'decals', code: 'decl', name: 'Decals', id: 10, prop: false },
+  { slot: 'tops', code: 'jbib', name: 'Tops / Jackets', id: 11, prop: false },
+  { slot: 'prop_head', code: 'p_head', name: 'Hats / Helmets', id: 0, prop: true },
+  { slot: 'prop_eyes', code: 'p_eyes', name: 'Glasses', id: 1, prop: true },
+  { slot: 'prop_ears', code: 'p_ears', name: 'Earrings', id: 2, prop: true },
+  { slot: 'prop_mouth', code: 'p_mouth', name: 'Mouth', id: 3, prop: true },
+  { slot: 'prop_left_hand', code: 'p_lhand', name: 'Left Hand', id: 4, prop: true },
+  { slot: 'prop_right_hand', code: 'p_rhand', name: 'Right Hand', id: 5, prop: true },
+  { slot: 'prop_left_wrist', code: 'p_lwrist', name: 'Watches', id: 6, prop: true },
+  { slot: 'prop_right_wrist', code: 'p_rwrist', name: 'Bracelets', id: 7, prop: true },
+  { slot: 'prop_hip', code: 'p_hip', name: 'Hip', id: 8, prop: true },
+  { slot: 'prop_left_foot', code: 'p_lfoot', name: 'Left Foot', id: 9, prop: true },
+  { slot: 'prop_right_foot', code: 'p_rfoot', name: 'Right Foot', id: 10, prop: true },
+  { slot: 'prop_ph_left_hand', code: 'p_ph_l_hand', name: 'Left Hand Placeholder', id: 11, prop: true },
+  { slot: 'prop_ph_right_hand', code: 'p_ph_r_hand', name: 'Right Hand Placeholder', id: 12, prop: true },
+];
+
+export const isPropSlot = (slot: ComponentSlot) => slot.startsWith('prop_');
+
+/** ePedCompFlags. Props use the same bits for propFlags. */
+export const DRAWABLE_FLAGS: { bit: number; name: string; hint: string }[] = [
+  { bit: 1, name: 'BULKY', hint: 'Bulky clothing' },
+  { bit: 2, name: 'JOB', hint: 'Job / uniform item' },
+  { bit: 4, name: 'SUNNY', hint: 'Sunny weather' },
+  { bit: 8, name: 'WET', hint: 'Wet weather' },
+  { bit: 16, name: 'COLD', hint: 'Cold weather' },
+  { bit: 32, name: 'NOT_IN_CAR', hint: 'Hidden in vehicles' },
+  { bit: 64, name: 'BIKE_ONLY', hint: 'Only on bikes' },
+  { bit: 128, name: 'NOT_INDOORS', hint: 'Hidden indoors' },
+  { bit: 256, name: 'FIRE_RETARDENT', hint: 'Fire retardant' },
+  { bit: 512, name: 'ARMOURED', hint: 'Armoured' },
+  { bit: 1024, name: 'LIGHTLY_ARMOURED', hint: 'Lightly armoured' },
+  { bit: 2048, name: 'HIGH_DETAIL', hint: 'High detail' },
+  { bit: 4096, name: 'DEFAULT_HELMET', hint: 'Default helmet' },
+  { bit: 8192, name: 'RANDOM_HELMET', hint: 'Random helmet' },
+  { bit: 16384, name: 'SCRIPT_HELMET', hint: 'Script helmet' },
+  { bit: 32768, name: 'FLIGHT_HELMET', hint: 'Flight helmet' },
+  { bit: 65536, name: 'HIDE_IN_FIRST_PERSON', hint: 'Hidden in first person' },
+  { bit: 131072, name: 'USE_PHYSICS_HAT_2', hint: 'Physics hat' },
+  { bit: 262144, name: 'PILOT_HELMET', hint: 'Pilot helmet' },
+  { bit: 524288, name: 'WET_MORE_WET', hint: 'Gets wetter' },
+  { bit: 1048576, name: 'WET_LESS_WET', hint: 'Gets less wet' },
+];
+
+/** ePropRenderFlags (bitmask). */
+export const RENDER_FLAGS: { bit: number; name: string }[] = [
+  { bit: 1, name: 'PRF_ALPHA' },
+  { bit: 2, name: 'PRF_DECAL' },
+  { bit: 4, name: 'PRF_CUTOUT' },
+];
+
+/** Cloth / footstep sound names used by the base game. Any name can be typed. */
+export const AUDIO_OPTIONS = [
+  'none',
+  'cloth_upper_cotton',
+  'cloth_upper_shirt_tee',
+  'cloth_upper_shirt_cotton_lite',
+  'cloth_upper_shirt_cotton_heavy',
+  'cloth_upper_shirt_leather',
+  'cloth_upper_sweater',
+  'cloth_upper_jacket_cotton',
+  'cloth_upper_jacket_puffy',
+  'cloth_upper_bikini_top',
+  'cloth_lower_cotton',
+  'cloth_lower_pants_denim',
+  'cloth_lower_pants_suit',
+  'cloth_lower_pants_tight',
+  'cloth_lower_shorts',
+  'cloth_lower_skirt_short',
+  'cloth_lower_skirt_long',
+  'shoe_trainers',
+  'shoe_dress_shoes',
+  'shoe_heels',
+  'shoe_flip_flops',
+  'shoe_heavy_boots',
+  'shoe_rubber_boots',
+];
+
+export interface ClothFile {
+  path: string;
+  filename: string;
+  size_bytes: number;
+  joaat_hash: number;
+  joaat_hex: string;
+  is_oversized: boolean;
+}
+
+export interface ClothTexture {
+  file: ClothFile;
+  texture_letter: string;
+  texture_type: string;
+  /** Original file when `file.path` is an optimised / Texture Studio copy. */
+  source_path?: string | null;
+  /** Texture Studio layers (see components/TextureStudio). */
+  studio_doc?: StudioDoc | null;
+}
+
+export type HealthStatus = 'ready' | 'conflict' | 'warning' | 'missing_textures';
+
+export type FindingCode =
+  | 'slot_collision'
+  | 'no_textures'
+  | 'too_many_textures'
+  | 'gender_guessed'
+  | 'unrecognised_name'
+  | 'oversized_drawable'
+  | 'oversized_texture'
+  | 'texture_no_mipmaps'
+  | 'texture_too_large'
+  | 'texture_unreadable'
+  | 'missing_file';
+
+export interface Finding {
+  code: FindingCode;
+  message: string;
+  target?: string | null;
+}
+
+export interface ClothItem {
+  id: string;
+  name: string;
+  label: string;
+  gender: PedGender;
+  slot: ComponentSlot;
+  drawable_index: number;
+  model_variation: string;
+  drawable_file: ClothFile;
+  textures: ClothTexture[];
+  first_person_path: string | null;
+  flags: number;
+  /** Component [4] high heels, [2] hair shrink. Prop [0] hair scale (negative). */
+  expression_mods: [number, number, number, number, number];
+  audio: string;
+  render_flags: number;
+  status: HealthStatus;
+  findings: Finding[];
+}
+
+export interface ScanSummary {
+  total_drawables: number;
+  total_textures: number;
+  total_items: number;
+  total_size_bytes: number;
+  male_count: number;
+  female_count: number;
+  conflicts_count: number;
+  oversized_count: number;
+}
+
+export interface ScanResponse {
+  items: ClothItem[];
+  orphaned_textures: ClothFile[];
+  summary: ScanSummary;
+}
+
+export type TattooZone =
+  | 'ZONE_TORSO'
+  | 'ZONE_HEAD'
+  | 'ZONE_LEFT_ARM'
+  | 'ZONE_RIGHT_ARM'
+  | 'ZONE_LEFT_LEG'
+  | 'ZONE_RIGHT_LEG';
+
+export const TATTOO_ZONES: { zone: TattooZone; name: string }[] = [
+  { zone: 'ZONE_TORSO', name: 'Torso' },
+  { zone: 'ZONE_HEAD', name: 'Head' },
+  { zone: 'ZONE_LEFT_ARM', name: 'Left arm' },
+  { zone: 'ZONE_RIGHT_ARM', name: 'Right arm' },
+  { zone: 'ZONE_LEFT_LEG', name: 'Left leg' },
+  { zone: 'ZONE_RIGHT_LEG', name: 'Right leg' },
+];
+
+export interface Tattoo {
+  id: string;
+  name: string;
+  image_path: string;
+  zone: TattooZone;
+  gender: 'male' | 'female' | 'both';
+  kind: 'tattoo' | 'badge';
+  uv_pos: [number, number];
+  scale: [number, number];
+  rotation: number;
+}
+
+export type ExportFormat = 'five_m_resource' | 'alt_v' | 'singleplayer_dlc' | 'raw_organized';
+
+export interface ExportRequest {
+  items: ClothItem[];
+  tattoos: Tattoo[];
+  target_folder: string;
+  pack_name: string;
+  format: ExportFormat;
+  include_inspector: boolean;
+}
+
+export interface ExportResult {
+  success: boolean;
+  exported_files_count: number;
+  output_path: string;
+  message: string;
+  warnings: string[];
+}
+
+export interface TextureInfo {
+  name: string;
+  width: number;
+  height: number;
+  mip_levels: number;
+  format: string;
+}
+
+export interface TextureBudgetReport {
+  file_path: string;
+  filename: string;
+  current_size_bytes: number;
+  current_size_mb: number;
+  exceeds_budget: boolean;
+  textures: TextureInfo[];
+  recommended_action: string;
+}
+
+export interface GeneratedTexture {
+  path: string;
+  size_bytes: number;
+  textures: TextureInfo[];
+}
+
+export interface ProjectSettings {
+  pack_name: string;
+  target_folder: string;
+  format: ExportFormat;
+  include_inspector: boolean;
+}
+
+export interface Project {
+  version: number;
+  items: ClothItem[];
+  tattoos: Tattoo[];
+  settings: Partial<ProjectSettings>;
+}
+
+// ---- Texture Studio document (stored per texture in the project)
+
+export type BlendMode = 'source-over' | 'multiply' | 'screen' | 'overlay';
+
+interface LayerBase {
+  id: string;
+  name: string;
+  visible: boolean;
+  opacity: number; // 0-1
+  blend: BlendMode;
+  x: number; // centre, texture pixels
+  y: number;
+  rotation: number; // degrees
+  scale: number;
+}
+
+export interface ImageLayer extends LayerBase {
+  type: 'image';
+  src: string; // data URL (kept in the project so it survives moving the source image)
+  width: number;
+  height: number;
+}
+
+export interface TextLayer extends LayerBase {
+  type: 'text';
+  text: string;
+  font: string;
+  size: number;
+  color: string;
+  bold: boolean;
+  outlineColor: string;
+  outlineWidth: number;
+}
+
+export interface ShapeLayer extends LayerBase {
+  type: 'shape';
+  shape: 'rect' | 'ellipse';
+  width: number;
+  height: number;
+  fill: string;
+  stroke: string;
+  strokeWidth: number;
+  radius: number;
+}
+
+export type StudioLayer = ImageLayer | TextLayer | ShapeLayer;
+
+export interface StudioDoc {
+  /** The texture the layers are painted over (original file, never the generated one). */
+  base_path: string;
+  layers: StudioLayer[];
+}

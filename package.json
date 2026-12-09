@@ -1,0 +1,35 @@
+{
+  "name": "wardrobev",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node ./node_modules/vite/bin/vite.js",
+    "build": "node ./node_modules/typescript/bin/tsc && node ./node_modules/vite/bin/vite.js build",
+    "preview": "node ./node_modules/vite/bin/vite.js preview",
+    "tauri": "node ./node_modules/@tauri-apps/cli/tauri.js",
+    "build:bridge": "dotnet publish tools/rage_bridge/rage_bridge.csproj -c Release -r win-x64 --self-contained true -o tools/rage_bridge/publish",
+    "tauri:build": "npm run build:bridge && node ./node_modules/@tauri-apps/cli/tauri.js build --config src-tauri/tauri.bundle.conf.json",
+    "test": "cd src-tauri && cargo test"
+  },
+  "dependencies": {
+    "@tailwindcss/vite": "^4.3.3",
+    "@tauri-apps/api": "^2",
+    "@tauri-apps/plugin-opener": "^2",
+    "@types/three": "^0.186.0",
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.55.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "tailwindcss": "^4.3.3",
+    "three": "^0.186.1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "@types/react": "^19.1.8",
+    "@types/react-dom": "^19.1.6",
+    "@vitejs/plugin-react": "^6.0.2",
+    "typescript": "~6.0.3",
+    "vite": "^8.0.16"
+  }
+}
