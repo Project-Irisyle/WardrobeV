@@ -220,11 +220,23 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const [reports, setReports] = useState<TextureBudgetReport[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Selected texture rows (by index); the 3D preview shows activeTextureIndex.
+  const [selectedTex, setSelectedTex] = useState<Set<number>>(new Set([activeTextureIndex]));
 
   useEffect(() => {
     setReports(null);
     setError(null);
+    setSelectedTex(new Set([0]));
   }, [item?.id]);
+  // Keep the selection valid when textures are removed elsewhere (Fix buttons, undo...).
+  const textureCount = item?.textures.length ?? 0;
+  useEffect(() => {
+    setSelectedTex((prev) => {
+      const next = new Set([...prev].filter((i) => i < textureCount));
+      if (next.size === 0 && textureCount > 0) next.add(Math.min(activeTextureIndex, textureCount - 1));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [textureCount, activeTextureIndex]);
 
   if (!item) {
     return (
@@ -260,16 +272,41 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     mods[index] = v;
     set({ expression_mods: mods });
   };
-  const moveTexture = (from: number, to: number) => {
-    if (to < 0 || to >= item.textures.length) return;
-    const textures = [...item.textures];
-    const [t] = textures.splice(from, 1);
-    textures.splice(to, 0, t);
-    set({ textures });
-    onSelectTexture(to);
+  const selection = [...selectedTex].filter((i) => i < item.textures.length).sort((a, b) => a - b);
+  const selectedPaths = () => selection.map((i) => item.textures[i].file.path);
+  const selectTextures = (next: Set<number>, active: number) => {
+    setSelectedTex(next);
+    onSelectTexture(active);
   };
-  const removeTex = (path: string) =>
-    set({ textures: item.textures.filter((t) => t.file.path !== path), findings: item.findings.filter((f) => f.target !== path) });
+  /** Move the selected textures (keeping their order) so they start at insertion point `at`. */
+  const moveSelected = (at: number) => {
+    const moving = new Set(selection);
+    if (moving.size === 0) return;
+    const start = [...Array(at).keys()].filter((i) => !moving.has(i)).length;
+    const rest = item.textures.filter((_, i) => !moving.has(i));
+    const moved = selection.map((i) => item.textures[i]);
+    rest.splice(start, 0, ...moved);
+    if (rest.every((t, i) => t === item.textures[i])) return;
+    const activePath = item.textures[activeTextureIndex]?.file.path;
+    set({ textures: rest });
+    setSelectedTex(new Set(moved.map((_, k) => start + k)));
+    onSelectTexture(Math.max(0, rest.findIndex((t) => t.file.path === activePath)));
+  };
+  const nudgeSelected = (delta: -1 | 1) => {
+    if (selection.length === 0) return;
+    moveSelected(delta < 0 ? Math.max(0, selection[0] - 1) : Math.min(item.textures.length, selection[selection.length - 1] + 2));
+  };
+  const removeTextures = (paths: string[]) => {
+    if (paths.length === 0) return;
+    const gone = new Set(paths);
+    set({
+      textures: item.textures.filter((t) => !gone.has(t.file.path)),
+      findings: item.findings.filter((f) => !f.target || !gone.has(f.target)),
+    });
+    const keep = Math.min(selection[0] ?? 0, item.textures.length - gone.size - 1);
+    setSelectedTex(new Set(keep >= 0 ? [keep] : []));
+    onSelectTexture(Math.max(0, keep));
+  };
 
   /** Run one texture action per path, one after another, each applied to the latest list. */
   const forTextures = (key: string, paths: string[], action: (path: string) => Promise<void>) =>
@@ -305,33 +342,38 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
   const textureMenu = (e: React.MouseEvent, i: number) => {
     const tex = item.textures[i];
+    // Actions apply to the whole selection when the row is part of it.
+    const rows = selectedTex.has(i) ? selection : [i];
+    const paths = rows.map((r) => item.textures[r].file.path);
+    const n = rows.length > 1 ? ` (${rows.length})` : '';
+    const reverts = rows.filter((r) => item.textures[r].source_path).map((r) => item.textures[r].file.path);
     const entries: ContextMenuEntry[] = [
       { label: 'Preview on 3D Ped', icon: <Eye className="w-3.5 h-3.5" />, onClick: () => onSelectTexture(i) },
       'separator',
       {
-        label: `Optimise (${formatName}, max ${maxDim} px)`,
+        label: `Optimise${n} (${formatName}, max ${maxDim} px)`,
         icon: <Wand2 className="w-3.5 h-3.5" />,
         disabled: busy !== null,
-        onClick: () => optimise([tex.file.path]),
+        onClick: () => optimise(paths),
       },
-      ...convertEntries(() => [tex.file.path]),
+      ...convertEntries(() => paths),
     ];
-    if (tex.source_path) {
+    if (reverts.length > 0) {
       entries.push({
-        label: 'Revert to Original',
+        label: `Revert to Original${reverts.length > 1 ? ` (${reverts.length})` : ''}`,
         icon: <RotateCcw className="w-3.5 h-3.5" />,
         disabled: busy !== null,
-        onClick: () => revert([tex.file.path]),
+        onClick: () => revert(reverts),
       });
     }
     entries.push(
       'separator',
-      { label: 'Move Up', icon: <ChevronUp className="w-3.5 h-3.5" />, disabled: i === 0, onClick: () => moveTexture(i, i - 1) },
+      { label: `Move Up${n}`, icon: <ChevronUp className="w-3.5 h-3.5" />, disabled: rows[0] === 0, onClick: () => nudgeSelected(-1) },
       {
-        label: 'Move Down',
+        label: `Move Down${n}`,
         icon: <ChevronDown className="w-3.5 h-3.5" />,
-        disabled: i === item.textures.length - 1,
-        onClick: () => moveTexture(i, i + 1),
+        disabled: rows[rows.length - 1] === item.textures.length - 1,
+        onClick: () => nudgeSelected(1),
       },
       'separator',
       {
@@ -350,7 +392,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     entries.push(
       { label: 'Copy File Path', icon: <Copy className="w-3.5 h-3.5" />, onClick: () => navigator.clipboard.writeText(tex.file.path) },
       'separator',
-      { label: 'Remove Texture (Del)', icon: <Trash2 className="w-3.5 h-3.5" />, danger: true, onClick: () => removeTex(tex.file.path) }
+      { label: `Remove${n} (Del)`, icon: <Trash2 className="w-3.5 h-3.5" />, danger: true, onClick: () => removeTextures(paths) }
     );
     onContextMenu?.(e.clientX, e.clientY, entries);
   };
@@ -417,10 +459,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             openMenu(e, [
               { label: `All textures (${formatName}, max ${maxDim} px)`, icon: <Wand2 className="w-3.5 h-3.5" />, onClick: () => optimise(allPaths()) },
               {
-                label: 'Preview texture only',
+                label: `Selected textures (${selection.length})`,
                 icon: <Wand2 className="w-3.5 h-3.5" />,
-                disabled: !activeTex,
-                onClick: () => activeTex && optimise([activeTex.file.path]),
+                disabled: selection.length === 0,
+                onClick: () => optimise(selectedPaths()),
               },
             ])
           }
@@ -430,7 +472,17 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           label="Convert"
           menu
           disabled={busy !== null || item.textures.length === 0}
-          onClick={(e) => openMenu(e, convertEntries(allPaths))}
+          onClick={(e) =>
+            openMenu(e, [
+              ...convertEntries(allPaths).map((entry) =>
+                entry === 'separator' ? entry : { ...entry, label: `${entry.label.replace('Convert to', 'All to')}` }
+              ),
+              'separator',
+              ...convertEntries(selectedPaths).map((entry) =>
+                entry === 'separator' ? entry : { ...entry, label: `${entry.label.replace('Convert to', `Selected (${selection.length}) to`)}` }
+              ),
+            ])
+          }
         />
         <ToolButton
           icon={busy === 'analyse' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ScanSearch className="w-3.5 h-3.5" />}
@@ -565,41 +617,60 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     <Card
       title={`Textures (${item.textures.length})`}
       className="min-h-[220px] flex-1"
-      right={<span className="text-[10px] text-[#71717a]">Order sets the letters a, b, c...</span>}
+      right={
+        <span className="text-[10px] text-[#71717a]">
+          {selection.length > 1 ? `${selection.length} selected · ` : ''}Drag to reorder (sets the letters)
+        </span>
+      }
     >
       <TextureList
         textures={item.textures}
         activeIndex={activeTextureIndex}
-        onActivate={onSelectTexture}
+        selected={selectedTex}
+        onSelect={selectTextures}
+        onMoveSelected={moveSelected}
         onRowContextMenu={textureMenu}
-        onRemove={(i) => item.textures[i] && removeTex(item.textures[i].file.path)}
+        onRemoveSelected={() => removeTextures(selectedPaths())}
         busyPath={busyPath}
       />
       <div className="flex flex-wrap items-center gap-0.5 px-1.5 py-1 border-t border-[#2d2d32]">
         <FooterButton icon={<Plus className="w-3.5 h-3.5" />} label="Add" onClick={() => run('add', () => addTexturesTo(fixContext, item.id))} disabled={busy !== null} />
         <FooterButton
           icon={<Trash2 className="w-3.5 h-3.5" />}
-          label="Remove"
+          label={selection.length > 1 ? `Remove (${selection.length})` : 'Remove'}
           danger
-          disabled={!activeTex}
-          onClick={() => activeTex && removeTex(activeTex.file.path)}
+          disabled={selection.length === 0}
+          onClick={() => removeTextures(selectedPaths())}
         />
         <FooterButton
           icon={<Wand2 className="w-3.5 h-3.5" />}
-          label="Optimize"
-          disabled={!activeTex || busy !== null}
+          label={selection.length > 1 ? `Optimize (${selection.length})` : 'Optimize'}
+          disabled={selection.length === 0 || busy !== null}
           title={`Max ${maxDim} px, ${formatName}, regenerate mipmaps`}
-          onClick={() => activeTex && optimise([activeTex.file.path])}
+          onClick={() => optimise(selectedPaths())}
         />
         <FooterButton
           icon={<ArrowLeftRight className="w-3.5 h-3.5" />}
           label="Convert"
-          disabled={!activeTex || busy !== null}
-          onClick={(e) => activeTex && openMenu(e, convertEntries(() => [activeTex.file.path]))}
+          disabled={selection.length === 0 || busy !== null}
+          onClick={(e) => openMenu(e, convertEntries(selectedPaths))}
         />
-        {activeTex?.source_path && (
-          <FooterButton icon={<RotateCcw className="w-3.5 h-3.5" />} label="Revert" disabled={busy !== null} onClick={() => revert([activeTex.file.path])} />
+        {selection.some((i) => item.textures[i].source_path) && (
+          <FooterButton
+            icon={<RotateCcw className="w-3.5 h-3.5" />}
+            label="Revert"
+            disabled={busy !== null}
+            onClick={() => revert(selection.filter((i) => item.textures[i].source_path).map((i) => item.textures[i].file.path))}
+          />
         )}
+        <FooterButton icon={<ChevronUp className="w-3.5 h-3.5" />} label="" title="Move up" disabled={selection.length === 0 || selection[0] === 0} onClick={() => nudgeSelected(-1)} />
+        <FooterButton
+          icon={<ChevronDown className="w-3.5 h-3.5" />}
+          label=""
+          title="Move down"
+          disabled={selection.length === 0 || selection[selection.length - 1] === item.textures.length - 1}
+          onClick={() => nudgeSelected(1)}
+        />
         <div className="flex-1" />
         <FooterButton
           icon={<FolderOpen className="w-3.5 h-3.5" />}

@@ -38,39 +38,148 @@ const Thumb: React.FC<{ tex: ClothTexture }> = ({ tex }) => {
 
 interface TextureListProps {
   textures: ClothTexture[];
-  /** The texture shown on the 3D ped. */
+  /** The texture shown on the 3D ped (the last one clicked). */
   activeIndex: number;
-  onActivate: (index: number) => void;
+  /** Selected rows, by index. */
+  selected: Set<number>;
+  onSelect: (selected: Set<number>, active: number) => void;
+  /** Move the selected rows so they start at insertion point `insertAt` (0..length). */
+  onMoveSelected: (insertAt: number) => void;
   onRowContextMenu: (e: React.MouseEvent, index: number) => void;
-  onRemove: (index: number) => void;
+  onRemoveSelected: () => void;
   /** Path of a texture that is being processed (shows a spinner). */
   busyPath?: string | null;
 }
 
-export const TextureList: React.FC<TextureListProps> = ({ textures, activeIndex, onActivate, onRowContextMenu, onRemove, busyPath }) => {
+const range = (a: number, b: number) => {
+  const out = new Set<number>();
+  for (let i = Math.min(a, b); i <= Math.max(a, b); i++) out.add(i);
+  return out;
+};
+
+export const TextureList: React.FC<TextureListProps> = ({
+  textures,
+  activeIndex,
+  selected,
+  onSelect,
+  onMoveSelected,
+  onRowContextMenu,
+  onRemoveSelected,
+  busyPath,
+}) => {
   const listRef = useRef<HTMLDivElement>(null);
+  const anchorRef = useRef(activeIndex);
+  // Pointer drag: starts after the pointer moved a few pixels with the button down.
+  const dragRef = useRef<{ index: number; x: number; y: number; dragging: boolean } | null>(null);
+  const [dropAt, setDropAt] = useState<number | null>(null);
 
   useEffect(() => {
     listRef.current?.querySelector(`[data-tex-index="${activeIndex}"]`)?.scrollIntoView({ block: 'nearest' });
   }, [activeIndex]);
 
+  const pick = (i: number, ctrl: boolean, shift: boolean) => {
+    if (shift) {
+      const next = range(anchorRef.current, i);
+      if (ctrl) selected.forEach((s) => next.add(s));
+      onSelect(next, i);
+      return;
+    }
+    anchorRef.current = i;
+    if (ctrl) {
+      const next = new Set(selected);
+      if (next.has(i) && next.size > 1) next.delete(i);
+      else next.add(i);
+      onSelect(next, next.has(i) ? i : [...next][0]);
+      return;
+    }
+    onSelect(new Set([i]), i);
+  };
+
+  /** Insertion point (0..length) for a pointer at `y`, from the row midpoints. */
+  const insertionAt = (y: number) => {
+    const rows = listRef.current?.querySelectorAll<HTMLElement>('[data-tex-index]') ?? [];
+    for (const row of rows) {
+      const r = row.getBoundingClientRect();
+      if (y < r.top + r.height / 2) return Number(row.dataset.texIndex);
+    }
+    return textures.length;
+  };
+
+  const onPointerDown = (e: React.PointerEvent, i: number) => {
+    if (e.button !== 0) return;
+    listRef.current?.focus();
+    dragRef.current = { index: i, x: e.clientX, y: e.clientY, dragging: false };
+    // Pressing an unselected row selects it, so dragging it moves just that row.
+    if (!selected.has(i) && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+      anchorRef.current = i;
+      onSelect(new Set([i]), i);
+    }
+    listRef.current?.setPointerCapture(e.pointerId);
+  };
+  const onPointerMove = (e: React.PointerEvent) => {
+    const d = dragRef.current;
+    if (!d) return;
+    if (!d.dragging && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) d.dragging = true;
+    if (d.dragging) {
+      setDropAt(insertionAt(e.clientY));
+      // Scroll while dragging near the edges.
+      const box = listRef.current!.getBoundingClientRect();
+      if (e.clientY < box.top + 16) listRef.current!.scrollTop -= 8;
+      else if (e.clientY > box.bottom - 16) listRef.current!.scrollTop += 8;
+    }
+  };
+  const onPointerUp = (e: React.PointerEvent) => {
+    const d = dragRef.current;
+    dragRef.current = null;
+    if (listRef.current?.hasPointerCapture(e.pointerId)) listRef.current.releasePointerCapture(e.pointerId);
+    if (!d) return;
+    if (d.dragging) {
+      const at = insertionAt(e.clientY);
+      setDropAt(null);
+      onMoveSelected(at);
+    } else {
+      pick(d.index, e.ctrlKey || e.metaKey, e.shiftKey);
+    }
+  };
+
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (textures.length === 0) return;
+    const go = (i: number) => {
+      const next = Math.max(0, Math.min(textures.length - 1, i));
+      if (e.shiftKey) onSelect(range(anchorRef.current, next), next);
+      else {
+        anchorRef.current = next;
+        onSelect(new Set([next]), next);
+      }
+    };
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      const next = Math.max(0, Math.min(textures.length - 1, activeIndex + (e.key === 'ArrowDown' ? 1 : -1)));
-      onActivate(next);
+      go(activeIndex + (e.key === 'ArrowDown' ? 1 : -1));
     } else if (e.key === 'Home' || e.key === 'End') {
       e.preventDefault();
-      onActivate(e.key === 'Home' ? 0 : textures.length - 1);
+      go(e.key === 'Home' ? 0 : textures.length - 1);
+    } else if (e.key === 'a' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      onSelect(range(0, textures.length - 1), activeIndex);
     } else if (e.key === 'Delete') {
       e.preventDefault();
-      onRemove(activeIndex);
+      onRemoveSelected();
     }
   };
 
   return (
-    <div ref={listRef} tabIndex={0} onKeyDown={onKeyDown} className="flex-1 min-h-0 overflow-y-auto outline-none focus-visible:ring-1 focus-visible:ring-[#3b82f6]/50 rounded">
+    <div
+      ref={listRef}
+      tabIndex={0}
+      onKeyDown={onKeyDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={() => {
+        dragRef.current = null;
+        setDropAt(null);
+      }}
+      className="relative flex-1 min-h-0 overflow-y-auto outline-none focus-visible:ring-1 focus-visible:ring-[#3b82f6]/50 rounded"
+    >
       {textures.length === 0 && (
         <div className="m-2 text-[11px] text-amber-400/80 italic p-2 bg-[#252015] border border-amber-900/40 rounded">
           No textures yet. Add a .ytd for every colour variant.
@@ -78,25 +187,34 @@ export const TextureList: React.FC<TextureListProps> = ({ textures, activeIndex,
       )}
       {textures.map((tex, i) => {
         const active = i === activeIndex;
+        const isSelected = selected.has(i);
         return (
           <div
             key={tex.file.path}
             data-tex-index={i}
-            onClick={() => onActivate(i)}
+            onPointerDown={(e) => onPointerDown(e, i)}
             onContextMenu={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              onActivate(i);
+              // Right-click keeps a multi-selection that contains the row.
+              if (!isSelected) {
+                anchorRef.current = i;
+                onSelect(new Set([i]), i);
+              }
               onRowContextMenu(e, i);
             }}
-            className={`flex items-center gap-2 px-2 py-1 border-b border-[#232327] cursor-pointer ${
-              active ? 'bg-[#1d3557]/70' : 'hover:bg-[#232328]'
-            }`}
+            className={`relative flex items-center gap-2 px-2 py-1 border-b border-[#232327] cursor-pointer ${
+              isSelected ? 'bg-[#1d3557]/70' : 'hover:bg-[#232328]'
+            } ${active && isSelected ? 'shadow-[inset_2px_0_0_#3b82f6]' : ''}`}
           >
+            {dropAt === i && <div className="absolute left-0 right-0 -top-px h-0.5 bg-[#3b82f6] pointer-events-none" />}
+            {dropAt === textures.length && i === textures.length - 1 && (
+              <div className="absolute left-0 right-0 -bottom-px h-0.5 bg-[#3b82f6] pointer-events-none" />
+            )}
             <Thumb tex={tex} />
             <span
               className={`w-5 text-center rounded font-mono text-[11px] font-semibold ${
-                active ? 'bg-[#3b82f6] text-white' : 'bg-[#27272a] text-[#a1a1aa]'
+                isSelected ? 'bg-[#3b82f6] text-white' : 'bg-[#27272a] text-[#a1a1aa]'
               }`}
             >
               {tex.texture_letter}
