@@ -17,8 +17,8 @@
 ## Features
 
 ### Clothing & Prop Management
-- **Project Files**: Create, open, and save your work (`.ocproj`), with automatic detection of missing files.
-- **Flexible Importing**: Import an entire folder at once, or add individual Male (`mp_m_freemode_01`) and Female (`mp_f_freemode_01`) `.ydd` drawables. Matching `.ytd` textures and first-person models (`*_1.ydd`) in the same folder are automatically paired.
+- **Project-First Workspace (`.wvproj`)**: Organize each clothing pack in a single unified folder (`Cache/`, `Exports/`, and `<project>.wvproj`) with OS file association (double-click `.wvproj` to open directly in WardrobeV) and built-in **Git version control** (initialize, commit, view history, and restore snapshots).
+- **Flexible Importing**: Import an entire folder, bulk-import an existing **FiveM resource** (`File → Import FiveM Resource...`, ingesting drawables, textures, first-person alternates, and tattoos), or add individual Male (`mp_m_freemode_01`) and Female (`mp_f_freemode_01`) `.ydd` drawables. Matching `.ytd` textures and first-person models (`*_1.ydd`) in the same folder are automatically paired.
 - **Full Slot Coverage**: Supports all **12 ped components** and all **13 prop anchors** (`p_head` through `p_ph_r_hand`).
 - **Detailed Inspector**:
   - Custom labels (for your own organization), component/prop slot, ped gender, slot index, and normal (`_u` / `_uni`) vs. skin (`_r` / `_whi`) body type.
@@ -52,15 +52,16 @@
 - **alt:V**: Generates `resource.toml`, `stream.toml`, `stream/<pack>_<gender>.rpf/` folders, and tattoos.
 - **Singleplayer**: Builds a ready-to-install `dlc.rpf` with `content.xml`, `setup2.xml`, metadata, and per-gender RPFs.
 - **Folders**: Exports cleanly renamed files only.
+- **Export Versioning & FiveM Recovery**: Toggle versioned builds (`v1/`, `v2/`, ... with automatic migration of prior direct exports to `v1/`), and get a FiveM-adjusted `<project>.wvproj` recovery backup inside every FiveM export so you can rebuild a lost project folder in one click.
 - **Automatic Addon Splitting**: Drawables are numbered contiguously from `000` per component and gender, and packs exceeding 256 drawables per slot (or 255 total props per gender) are automatically split into additional addons.
 
 ---
 
 ## Getting Started
 
-1. **Launch WardrobeV**.
+1. **Launch WardrobeV** and create a new project (or open an existing `.wvproj`).
 2. *(Optional, for 3D Preview)* Open **Tools → GTA V Setup & Base Ped Extraction**, locate your GTA V (Legacy) folder, and extract the base freemode ped meshes.
-3. Click **Import Folder** (or **+ Male** / **+ Female**) to load your `.ydd` and `.ytd` files.
+3. Click **Import Folder**, **File → Import FiveM Resource...**, or **+ Male** / **+ Female** to load your clothing assets.
 4. Review any items flagged under **Findings**, or click **Fix All** to automatically resolve collisions and texture issues.
 5. Customize textures in **Texture Studio** or switch to the **Tattoos** tab to add overlays.
 6. Click **Export** (or **Build project**), choose your target platform (**FiveM**, **alt:V**, **Singleplayer**, or **Folders**), and pick an output directory.
