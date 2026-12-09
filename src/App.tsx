@@ -14,6 +14,7 @@ import { JoaatModal } from './components/JoaatModal';
 import { GameSetupModal, GameStatus } from './components/GameSetupModal';
 import { SettingsModal } from './components/SettingsModal';
 import { GitModal } from './components/GitModal';
+import { AboutModal } from './components/AboutModal';
 import { ConfirmModal, DialogRequest } from './components/ConfirmModal';
 import { CreateProjectInput, ProjectSetupModal } from './components/ProjectSetupModal';
 import { PedViewport } from './components/PedViewport';
@@ -140,6 +141,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
   const [isGameSetupModalOpen, setIsGameSetupModalOpen] = useState(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [isGitModalOpen, setIsGitModalOpen] = useState(false);
+  const [isAboutModalOpen, setIsAboutModalOpen] = useState(false);
   const [appSettings, setAppSettings] = useState<AppSettings>(DEFAULT_APP_SETTINGS);
   const [dialog, setDialog] = useState<DialogRequest | null>(null);
   const [gameStatus, setGameStatus] = useState<GameStatus | null>(null);
@@ -891,6 +893,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
         onOpenGameSetup={() => setIsGameSetupModalOpen(true)}
         onOpenGit={() => setIsGitModalOpen(true)}
         onOpenSettings={() => setIsSettingsModalOpen(true)}
+        onOpenAbout={() => setIsAboutModalOpen(true)}
         onCloseProject={handleCloseProject}
         conflictCount={conflictCount}
         totalCount={items.length}
@@ -1059,7 +1062,10 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
         onConvertGrzyProject={handleConvertGrzyProject}
         onOpenRecent={openProjectAt}
         onBrowseFolder={handleBrowseFolder}
+        onOpenSettings={() => setIsSettingsModalOpen(true)}
       />
+
+      <AboutModal isOpen={isAboutModalOpen} onClose={() => setIsAboutModalOpen(false)} />
 
       <GitModal
         isOpen={isGitModalOpen}

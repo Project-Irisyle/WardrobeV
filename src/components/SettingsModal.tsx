@@ -60,7 +60,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 text-[12px] select-none">
+    <div className="fixed inset-0 z-[55] bg-black/60 flex items-center justify-center p-4 text-[12px] select-none">
       <div className="bg-[#202023] border border-[#3f3f46] rounded-lg w-full max-w-md overflow-hidden shadow-2xl">
         <div className="px-4 py-2.5 border-b border-[#2d2d32] flex items-center justify-between bg-[#1b1b1e]">
           <div className="flex items-center gap-2">

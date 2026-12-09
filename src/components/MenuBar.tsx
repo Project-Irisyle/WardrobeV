@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { FolderOpen, ArrowUpDown, Download, CheckCircle, Eye, ExternalLink, Wand2, Shirt, Feather, FolderGit2 } from 'lucide-react';
-import { WardrobeVLogo } from './WardrobeVLogo';
 
 export type Workspace = 'clothing' | 'tattoos';
 
@@ -39,6 +38,7 @@ interface MenuBarProps {
   onOpenGameSetup: () => void;
   onOpenGit: () => void;
   onOpenSettings: () => void;
+  onOpenAbout: () => void;
   onCloseProject: () => void;
   conflictCount: number;
   totalCount: number;
@@ -107,16 +107,18 @@ export const MenuBar: React.FC<MenuBarProps> = (p) => {
         },
       ],
     },
+    {
+      id: 'help',
+      label: 'Help',
+      items: [{ label: 'About WardrobeV', onClick: p.onOpenAbout }],
+    },
   ];
 
   return (
     <div className="bg-[#202023] border-b border-[#333338] select-none text-[12px]">
       <div className="flex items-center justify-between px-2 py-0.5 border-b border-[#2d2d32] text-[#a1a1aa]">
         <div className="flex items-center">
-          <div className="flex items-center gap-1.5 px-1.5 py-0.5 mr-2">
-            <WardrobeVLogo size="sm" />
-            <span className="font-semibold text-white text-[12px] tracking-tight">WardrobeV</span>
-          </div>
+          <span className="font-semibold text-white px-2 py-1 mr-2 text-[12px] tracking-tight">WardrobeV</span>
           {menus.map((menu) => (
             <div key={menu.id} className="relative inline-block">
               <button

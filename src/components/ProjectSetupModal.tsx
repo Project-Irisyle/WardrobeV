@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { FolderOpen, FolderPlus, Clock, X } from 'lucide-react';
+import { FolderOpen, FolderPlus, Clock, X, Settings } from 'lucide-react';
 import { ExportFormat, RecentProject } from '../types/cloth';
 import { sanitizePackName } from './ExportModal';
-import { WardrobeVLogo } from './WardrobeVLogo';
 
 export interface CreateProjectInput {
   root_dir: string;
@@ -25,6 +24,7 @@ interface ProjectSetupModalProps {
   onConvertGrzyProject: () => Promise<void>;
   onOpenRecent: (path: string) => Promise<void>;
   onBrowseFolder: () => Promise<string | null>;
+  onOpenSettings: () => void;
 }
 
 const inputCls =
@@ -41,6 +41,7 @@ export const ProjectSetupModal: React.FC<ProjectSetupModalProps> = ({
   onConvertGrzyProject,
   onOpenRecent,
   onBrowseFolder,
+  onOpenSettings,
 }) => {
   const [name, setName] = useState('');
   const [packName, setPackName] = useState('');
@@ -95,18 +96,26 @@ export const ProjectSetupModal: React.FC<ProjectSetupModalProps> = ({
     <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 text-[12px] select-none">
       <div className="bg-[#202023] border border-[#3f3f46] rounded-lg w-full max-w-2xl overflow-hidden shadow-2xl">
         <div className="px-4 py-3 border-b border-[#2d2d32] flex items-center justify-between bg-[#1b1b1e]">
-          <div className="flex items-center gap-2.5">
-            <WardrobeVLogo size="sm" />
-            <div>
-              <h3 className="font-semibold text-white text-[13px] leading-tight">WardrobeV Project</h3>
-              <p className="text-[10px] text-[#a1a1aa]">Create or open a project before importing clothing assets.</p>
-            </div>
+          <div>
+            <h3 className="font-semibold text-white text-[13px] leading-tight">WardrobeV Project</h3>
+            <p className="text-[10px] text-[#a1a1aa]">Create or open a project before importing clothing assets.</p>
           </div>
-          {canDismiss && (
-            <button onClick={onClose} className="p-1 rounded text-[#a1a1aa] hover:text-white hover:bg-[#2c2c31]">
-              <X className="w-4 h-4" />
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="flex items-center gap-1 px-2 py-1 rounded bg-[#2b2b30] hover:bg-[#38383f] text-[#d4d4d8] border border-[#3f3f46] text-[11px]"
+              title="Open WardrobeV Settings"
+            >
+              <Settings className="w-3.5 h-3.5" />
+              Settings
             </button>
-          )}
+            {canDismiss && (
+              <button onClick={onClose} className="p-1 rounded text-[#a1a1aa] hover:text-white hover:bg-[#2c2c31]">
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-[1fr_240px]">
