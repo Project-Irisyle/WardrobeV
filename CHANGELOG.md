@@ -1,0 +1,86 @@
+# Changelog
+
+All notable changes to WardrobeV are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [0.2.0] - 2026-12-09
+
+### Added
+
+- **Redesigned drawable editor.** A header with the drawable's slot, gender, texture count and size,
+  a toolbar (3D Preview, Optimize, Convert, Analyse, Open), and three tabs: **General**, **Findings**
+  (grouped, with Fix buttons) and **Files**. Texture rows show thumbnails.
+- **Texture multi-select and drag sorting.** Select textures with Click, Ctrl+Click, Shift+Click,
+  Shift+Arrow keys or Ctrl+A, then drag them to a new position; the letters update to match.
+  Optimize, Convert, Revert, Move and Remove apply to every selected texture.
+- **Texture names.** Give a texture variant a name with F2, a double-click or *Rename* in its
+  right-click menu. Names are saved with the project and shown in the 3D viewport; they are not
+  exported.
+- **Replace a texture.** Choose *Replace with Another .ytd...* in a texture's right-click menu, or drop
+  a `.ytd` from Explorer onto its row. The variant keeps its letter, name and position.
+- **Drop files on the texture list.** Drop several `.ytd` files to add them, or drop a `.psd` / `.pdn`
+  on a texture to link it for live preview.
+- **Edit several drawables at once.** Select more than one drawable to set gender, type, body type,
+  audio, high heels and flags on all of them. Fields that differ show as *mixed* and are left alone
+  until you change them. You can also optimize, convert, revert or remove all their textures.
+- **Live PSD / PDN preview.** Link a Photoshop (`.psd`) or Paint.NET (`.pdn`) file to a texture. The
+  3D viewport (docked or popped out) updates every time you save the file, and the image is baked
+  into the `.ytd`, keeping its normal and specular maps, with *Bake Live Source Now* or automatically
+  before export. PSDs must be saved with *Maximize Compatibility* (Photoshop's default). Paint.NET
+  layers are combined with normal blending only.
+- **Unsaved changes in the title bar.** The window title shows the project's name, followed by `*`
+  while there are unsaved changes.
+
+### Changed
+
+- **Projects are self-contained.** When you save, files the project uses from outside its folder
+  (imported drawables and textures, first-person models, relinked files, tattoo images) are copied
+  into its `Cache/` folder, and the project uses the copies. A project can now be moved or shared
+  without broken paths.
+- **Clear cache** (Settings) also clears the cached base peds and any optimized texture copies that
+  no open drawable uses.
+- The 3D viewport and three.js load the first time the viewport opens, so the app starts faster.
+- Texture analysis checks all of a drawable's textures in one pass.
+- Saved panel sizes no longer squeeze the editor off a smaller window: the 3D viewport gives way
+  first, then the drawable list.
+- The drawable list supports Arrow keys, Home, End and Delete, and Shift-selection extends from the
+  last plain or Ctrl click.
+- Pulling, switching branches or aborting a merge in the Git panel offers to save first, since these
+  reload the project from disk.
+
+### Removed
+
+- **Texture Studio.** Edit textures in your image editor and link the file for live preview instead.
+  Projects that used Texture Studio still open; its data is dropped on the next save.
+- **In-game clothing inspector.** FiveM exports no longer include the optional `/clothinspector`
+  script. Re-exporting a pack deletes the old `inspector/` folder.
+
+### Fixed
+
+- The 3D pop-out window no longer gets its own taskbar button.
+- The main window can be closed again (with the unsaved-changes prompt), and closing it also closes
+  the 3D pop-out.
+- Edits made while a slow action ran (importing, optimizing, converting, file pickers, Auto Re-index)
+  are no longer lost when that action finishes.
+- Exporting no longer marks the project as unsaved when the export settings did not change.
+- The JOAAT tool hashes names as UTF-8, like the game and the exporter, so names with non-ASCII
+  characters get the right hash.
+- Tattoo names can no longer break the overlay XML.
+- The 3D viewport reloads the base ped after game files are extracted, and switching textures keeps
+  a live texture preview.
+- Game setup keeps the GTA V folder you chose or typed.
+
+### Security
+
+- **Updates are verified.** Releases now publish `SHA256SUMS.txt`, and the updater only installs an
+  installer that is listed there with a matching SHA-256 hash and comes from this project's GitHub
+  releases. Releases before 0.2.0 do not have that file, so the updater can't install them.
+- The Git panel refuses remote URLs, branch names and commits that look like command-line options.
+
+## [0.1.0]
+
+- First release.
+
+[0.2.0]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/Project-Irisyle/WardrobeV/releases/tag/v0.1.0
