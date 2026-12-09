@@ -256,6 +256,8 @@ pub fn convert_grzy_project(grzy_json_path: &Path, new_root_dir: &Path) -> Resul
                     texture_type: if d.is_prop { String::new() } else if d.has_skin { "whi".to_string() } else { "uni".to_string() },
                     source_path: None,
                     label: None,
+                    live_source: None,
+                    live_baked_stamp: None,
                 });
             }
 

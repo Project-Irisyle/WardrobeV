@@ -141,6 +141,35 @@ pub fn to_data_url(path: &str) -> Result<String, String> {
     Ok(format!("data:{};base64,{}", mime, base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
+/// Bake a PSD / PDN live source into a new .ytd. With an existing `.ytd` to replace, its
+/// texture name, compression family, size limit and secondary maps (normal, specular...)
+/// are kept; otherwise a new diffuse dictionary is built.
+pub fn bake_layered_image(
+    source: &str,
+    original_ytd: Option<&str>,
+    format: &str,
+    cache_dir: Option<&Path>,
+) -> Result<GeneratedTexture, String> {
+    let img = super::layered_image::decode_file(Path::new(source))?;
+    let png = super::layered_image::encode_png(&img)?;
+    let png_path = unique_name("live", "png");
+    fs::write(&png_path, png).map_err(|e| e.to_string())?;
+
+    let base = original_ytd.unwrap_or(source);
+    let stem = Path::new(base).file_stem().and_then(|s| s.to_str()).unwrap_or("texture");
+    let out = match cache_dir {
+        Some(dir) => unique_name_in(dir, stem, "live", "ytd"),
+        None => unique_name(&format!("{}_live", stem), "ytd"),
+    };
+    let (png_s, out_s) = (png_path.to_string_lossy().to_string(), out.to_string_lossy().to_string());
+    let result = match original_ytd.filter(|p| p.to_ascii_lowercase().ends_with(".ytd") && Path::new(p).is_file()) {
+        Some(ytd) => op(&["replace-ytd-texture", ytd, &png_s, &out_s, "0", format]),
+        None => op(&["image-to-ytd", &png_s, &out_s, "diffuse", format, &MAX_RECOMMENDED_DIM.to_string()]),
+    };
+    let _ = fs::remove_file(&png_path);
+    generated(result?)
+}
+
 pub fn inspect(path: &str) -> Result<Vec<TextureInfo>, String> {
     let mut all = inspect_many(&[path.to_string()])?;
     all.pop().unwrap_or_else(|| Err("No result".to_string()))

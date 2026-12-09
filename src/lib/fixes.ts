@@ -107,6 +107,65 @@ export async function addTexturesTo(ctx: FixContext, itemId: string) {
   ctx.log(`Added ${added.length} texture(s)`, 'success');
 }
 
+/** Link a .psd / .pdn to a texture (picked by the user) for live preview and baking. */
+export async function linkLiveSource(ctx: FixContext, itemId: string, texturePath: string) {
+  const [source] = await tauriInvoke<string[]>('pick_files', { kind: 'layered' });
+  if (!source) return;
+  await ctx.commit((items) =>
+    updateItem(items, itemId, (i) => ({
+      ...i,
+      textures: i.textures.map((t) => (t.file.path === texturePath ? { ...t, live_source: source, live_baked_stamp: null } : t)),
+    }))
+  );
+  ctx.log(`Linked ${source.split(/[\\/]/).pop()}: the 3D viewport shows it live, and it is baked into the texture on export.`, 'success');
+}
+
+export async function unlinkLiveSource(ctx: FixContext, itemId: string, texturePath: string) {
+  await ctx.commit((items) =>
+    updateItem(items, itemId, (i) => ({
+      ...i,
+      textures: i.textures.map((t) => (t.file.path === texturePath ? { ...t, live_source: null, live_baked_stamp: null } : t)),
+    }))
+  );
+}
+
+/** Bake a texture's live source into a new .ytd; returns an update to commit. */
+export async function bakeLiveSource(ctx: FixContext, itemId: string, texturePath: string) {
+  const tex = ctx.getItems().find((i) => i.id === itemId)?.textures.find((t) => t.file.path === texturePath);
+  if (!tex?.live_source) throw new Error('This texture has no linked PSD / PDN.');
+  const [gen, stamp] = await tauriInvoke<[GeneratedTexture, number]>('bake_live_source', {
+    source: tex.live_source,
+    originalPath: tex.source_path ?? tex.file.path,
+    format: ctx.textureFormat ?? 'bc7',
+    projectDir: ctx.projectDir ?? null,
+  });
+  ctx.log(`Baked ${tex.live_source.split(/[\\/]/).pop()} into ${gen.path.split(/[\\/]/).pop()}`, 'success');
+  return (items: ClothItem[]) =>
+    updateItem(items, itemId, (i) => {
+      const next = withReplacedTexture(i, texturePath, gen);
+      return { ...next, textures: next.textures.map((t) => (t.file.path === gen.path ? { ...t, live_baked_stamp: stamp } : t)) };
+    });
+}
+
+/** Bake every live source saved since its last bake (before an export). Returns how many were baked. */
+export async function bakeStaleLiveSources(ctx: FixContext): Promise<number> {
+  const linked = ctx.getItems().flatMap((i) => i.textures.filter((t) => t.live_source).map((t) => ({ id: i.id, tex: t })));
+  let baked = 0;
+  for (const { id, tex } of linked) {
+    let stamp: number;
+    try {
+      stamp = await tauriInvoke<number>('layered_image_stamp', { path: tex.live_source });
+    } catch (err) {
+      ctx.log(`Live source missing, exporting the last baked texture: ${String(err)}`, 'warn');
+      continue;
+    }
+    if (stamp === tex.live_baked_stamp) continue;
+    await ctx.commit(await bakeLiveSource(ctx, id, tex.file.path));
+    baked++;
+  }
+  return baked;
+}
+
 /** Use the original file again for a texture that points at an optimised or converted copy. */
 export async function revertTexture(ctx: FixContext, itemId: string, generatedPath: string) {
   const item = ctx.getItems().find((i) => i.id === itemId);
@@ -123,7 +182,7 @@ export async function revertTexture(ctx: FixContext, itemId: string, generatedPa
   const revert = (i: ClothItem): ClothItem => ({
     ...i,
     textures: i.textures.map((t) =>
-      t.file.path === generatedPath ? { ...t, file: { ...t.file, ...fileMeta }, source_path: null } : t
+      t.file.path === generatedPath ? { ...t, file: { ...t.file, ...fileMeta }, source_path: null, live_baked_stamp: null } : t
     ),
     // Findings about the generated copy no longer apply.
     findings: i.findings.filter((f) => f.target !== generatedPath),

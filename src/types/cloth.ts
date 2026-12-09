@@ -135,6 +135,10 @@ export interface ClothTexture {
   source_path?: string | null;
   /** The user's name for this variant (editor only, not exported). */
   label?: string | null;
+  /** Linked .psd / .pdn: shown live in the 3D viewport, baked into `file` before export. */
+  live_source?: string | null;
+  /** Change stamp of `live_source` when it was last baked. */
+  live_baked_stamp?: number | null;
 }
 
 export type HealthStatus = 'ready' | 'conflict' | 'warning' | 'missing_textures';

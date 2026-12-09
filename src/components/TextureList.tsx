@@ -285,7 +285,16 @@ export const TextureList: React.FC<TextureListProps> = ({
                   {tex.file.filename}
                 </div>
               )}
-              {tex.source_path && <div className="text-[10px] text-emerald-400/80">Optimised copy</div>}
+              {(tex.source_path || tex.live_source) && (
+                <div className="flex gap-2 text-[10px]">
+                  {tex.live_source && (
+                    <span className="text-sky-400 truncate" title={tex.live_source}>
+                      Live: {tex.live_source.split(/[\\/]/).pop()}
+                    </span>
+                  )}
+                  {tex.source_path && <span className="text-emerald-400/80 shrink-0">{tex.live_source ? 'Baked' : 'Optimised copy'}</span>}
+                </div>
+              )}
             </div>
             {busyPath === tex.file.path && <Loader2 className="w-3.5 h-3.5 animate-spin text-[#60a5fa]" />}
             <span className={`font-mono text-[10px] shrink-0 ${tex.file.is_oversized ? 'text-amber-400 font-semibold' : 'text-[#71717a]'}`}>

@@ -279,6 +279,8 @@ impl ClothScanner {
                     texture_type: parsed.tex_type,
                     source_path: None,
                     label: None,
+                    live_source: None,
+                    live_baked_stamp: None,
                 },
             }));
         }

@@ -175,7 +175,7 @@ export const PedViewport: React.FC<PedViewportProps> = ({
   isNativeWindow = false,
   onTogglePopOut,
   onClose,
-  clothingTextureOverride = null,
+  clothingTextureOverride: explicitOverride = null,
   compact = false,
   allItems = [],
   layeredItems: controlledLayers,
@@ -197,6 +197,43 @@ export const PedViewport: React.FC<PedViewportProps> = ({
   const baseNormalsRef = useRef<Map<string, THREE.Texture>>(new Map());
   // Live-preview texture (painted over the clothing mesh when set).
   const overrideTexRef = useRef<THREE.Texture | null>(null);
+
+  // A texture linked to a .psd / .pdn shows that file, reloaded whenever it is saved.
+  const liveSource = (selectedItem?.textures[selectedTextureIndex] ?? selectedItem?.textures[0])?.live_source ?? null;
+  const [liveOverride, setLiveOverride] = useState<string | null>(null);
+  const [liveError, setLiveError] = useState<string | null>(null);
+  useEffect(() => {
+    setLiveOverride(null);
+    setLiveError(null);
+    if (!liveSource) return;
+    let alive = true;
+    let last: number | null = null;
+    let loading = false;
+    const tick = async () => {
+      if (loading) return;
+      loading = true;
+      try {
+        const stamp = await tauriInvoke<number>('layered_image_stamp', { path: liveSource });
+        if (stamp === last) return;
+        last = stamp; // a file that fails to decode is retried on its next save
+        const url = await tauriInvoke<string>('layered_image_preview', { path: liveSource, maxDim: 2048 });
+        if (!alive) return;
+        setLiveOverride(url);
+        setLiveError(null);
+      } catch (err) {
+        if (alive) setLiveError(String(err));
+      } finally {
+        loading = false;
+      }
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [liveSource]);
+  const clothingTextureOverride = explicitOverride ?? liveOverride;
   // Group holding active clothing meshes
   const clothingGroupRef = useRef<THREE.Group>(new THREE.Group());
   const clothingTexturesRef = useRef<Map<number, THREE.Texture>>(new Map());
@@ -1577,6 +1614,14 @@ export const PedViewport: React.FC<PedViewportProps> = ({
                 {activeTexture ? `[${activeTexture.texture_letter}${activeTexture.label ? ` ${activeTexture.label}` : ''}] ` : ''}
                 {selectedItem.textures.length} total ({activeTexture?.texture_type || 'diff'})
               </span>
+              {liveSource && (
+                <span
+                  className={`block text-[10px] truncate max-w-[180px] ${liveError ? 'text-red-400' : 'text-sky-400'}`}
+                  title={liveError ?? liveSource}
+                >
+                  {liveError ? 'Live source error' : `Live: ${liveSource.split(/[\\/]/).pop()}`}
+                </span>
+              )}
             </div>
           </div>
         </div>

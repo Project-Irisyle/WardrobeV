@@ -260,6 +260,12 @@ pub struct ClothTexture {
     /// The user's name for this texture variant (shown in the editor only, not exported).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// A linked .psd / .pdn shown live in the 3D viewport and baked into `file` on export.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live_source: Option<String>,
+    /// `layered_image::stamp` of `live_source` when it was last baked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live_baked_stamp: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -566,6 +572,8 @@ pub fn test_item(path: &str, gender: PedGender, slot: ComponentSlot, index: u32,
                 texture_type: "uni".to_string(),
                 source_path: None,
                 label: None,
+                live_source: None,
+                live_baked_stamp: None,
             })
             .collect(),
         first_person_path: None,

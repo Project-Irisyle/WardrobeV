@@ -406,6 +406,8 @@ pub fn build_fivem_recovery_project(request: &ExportRequest, plan: &PackPlan) ->
                         texture_type: if d.is_prop { String::new() } else if d.has_skin { "whi".to_string() } else { "uni".to_string() },
                         source_path: None,
                         label: orig_tex.and_then(|ot| ot.label.clone()),
+                        live_source: orig_tex.and_then(|ot| ot.live_source.clone()),
+                        live_baked_stamp: None,
                     }
                 })
                 .collect();

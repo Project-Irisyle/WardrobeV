@@ -30,6 +30,7 @@
 - Automatically detects slot collisions, missing or excess textures (>26), guessed gender, unrecognised filenames, missing files, oversized files (>16 MB FiveM streaming warning), missing mipmaps, and textures over 2048 px.
 - Every finding includes contextual **Fix** buttons, plus **Fix All** to automatically renumber collisions, trim excess textures, downscale oversized textures, and regenerate mipmaps.
 - **Non-destructive**: Optimized and converted textures are saved as new copies—your original files are never overwritten, and you can revert at any time.
+- **Live PSD / PDN preview**: Link a Photoshop (`.psd`) or Paint.NET (`.pdn`) file to a texture and the 3D viewport updates every time you save it. Linked files are baked into the `.ytd` (keeping its normal / specular maps) automatically before export. PSDs need *Maximize Compatibility* (the default).
 
 ### Tattoos & Badges
 - Import PNG, JPG, BMP, TGA, or `.ytd` designs.

@@ -24,8 +24,11 @@ import {
   FileText,
   FolderOpen,
   Glasses,
+  Layers,
+  Link2,
   Loader2,
   Pencil,
+  Unlink,
   Plus,
   RotateCcw,
   ScanSearch,
@@ -36,7 +39,17 @@ import {
 import { SlotIndexInput } from './SlotIndexInput';
 import { TextureList, formatSize } from './TextureList';
 import { tauriInvoke } from '../lib/tauri';
-import { FixContext, addTexturesTo, convertTextureFormat, fixesFor, optimiseTexture, revertTexture } from '../lib/fixes';
+import {
+  FixContext,
+  addTexturesTo,
+  bakeLiveSource,
+  convertTextureFormat,
+  fixesFor,
+  linkLiveSource,
+  optimiseTexture,
+  revertTexture,
+  unlinkLiveSource,
+} from '../lib/fixes';
 import { ContextMenuEntry } from './ContextMenu';
 
 interface InspectorPanelProps {
@@ -338,6 +351,42 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const revert = (paths: string[]) => forTextures('revert', paths, (p) => revertTexture(fixContext, item.id, p));
   const busyPath = busy?.includes(':') ? busy.slice(busy.indexOf(':') + 1) : null;
 
+  /** Link / bake / unlink entries for a texture's PSD or PDN live source. */
+  const liveEntries = (tex: ClothItem['textures'][number]): ContextMenuEntry[] =>
+    tex.live_source
+      ? [
+          {
+            label: 'Bake Live Source Now',
+            icon: <Layers className="w-3.5 h-3.5" />,
+            disabled: busy !== null,
+            onClick: () => forTextures('bake', [tex.file.path], async (p) => fixContext.commit(await bakeLiveSource(fixContext, item.id, p))),
+          },
+          {
+            label: `Open ${tex.live_source.split(/[\\/]/).pop()} Location`,
+            icon: <FolderOpen className="w-3.5 h-3.5" />,
+            onClick: () => onRevealPath?.(tex.live_source!),
+          },
+          {
+            label: 'Link a Different PSD / PDN...',
+            icon: <Link2 className="w-3.5 h-3.5" />,
+            disabled: busy !== null,
+            onClick: () => run('link', () => linkLiveSource(fixContext, item.id, tex.file.path)),
+          },
+          {
+            label: 'Unlink Live Source',
+            icon: <Unlink className="w-3.5 h-3.5" />,
+            onClick: () => run('unlink', () => unlinkLiveSource(fixContext, item.id, tex.file.path)),
+          },
+        ]
+      : [
+          {
+            label: 'Link PSD / PDN for Live Preview...',
+            icon: <Link2 className="w-3.5 h-3.5" />,
+            disabled: busy !== null,
+            onClick: () => run('link', () => linkLiveSource(fixContext, item.id, tex.file.path)),
+          },
+        ];
+
   const openMenu = (e: React.MouseEvent<HTMLElement>, entries: ContextMenuEntry[]) => {
     const r = e.currentTarget.getBoundingClientRect();
     onContextMenu?.(r.left, r.bottom + 2, entries);
@@ -361,6 +410,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     const entries: ContextMenuEntry[] = [
       { label: 'Rename (F2)', icon: <Pencil className="w-3.5 h-3.5" />, onClick: () => setRenamingTex(i) },
       { label: 'Preview on 3D Ped', icon: <Eye className="w-3.5 h-3.5" />, onClick: () => onSelectTexture(i) },
+      'separator',
+      ...liveEntries(tex),
       'separator',
       {
         label: `Optimise${n} (${formatName}, max ${maxDim} px)`,
@@ -685,6 +736,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           title="Move down"
           disabled={selection.length === 0 || selection[selection.length - 1] === item.textures.length - 1}
           onClick={() => nudgeSelected(1)}
+        />
+        <FooterButton
+          icon={busy?.startsWith('bake') ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Link2 className="w-3.5 h-3.5" />}
+          label="Live"
+          title="Link a Photoshop / Paint.NET file: the 3D viewport shows it as you save, and it is baked into the texture on export"
+          disabled={!activeTex}
+          onClick={(e) => activeTex && openMenu(e, liveEntries(activeTex))}
         />
         <div className="flex-1" />
         <FooterButton

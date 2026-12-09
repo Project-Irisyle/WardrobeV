@@ -4398,6 +4398,8 @@ name = "wardrobev"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "flate2",
+ "png 0.17.16",
  "regex",
  "rfd",
  "rpf-archive",

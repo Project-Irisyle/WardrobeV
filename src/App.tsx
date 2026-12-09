@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect, useRef } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { MenuBar, Workspace } from './components/MenuBar';
 import { TattooWorkspace } from './components/TattooWorkspace';
-import { FixContext, ItemsUpdate, fixAll } from './lib/fixes';
+import { FixContext, ItemsUpdate, bakeStaleLiveSources, fixAll } from './lib/fixes';
 import { DrawableList, FilterMode, SelectMode } from './components/DrawableList';
 import { ResizeHandle, usePaneSize } from './components/Resizable';
 import { StatusBar } from './components/StatusBar';
@@ -957,11 +957,14 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     setIsExporting(true);
     addLog(`Exporting '${req.pack_name}'...`, 'info');
     try {
+      // Linked PSD / PDN files saved since their last bake go into the pack as they are now.
+      const baked = await withBusy('Baking live PSD / PDN sources...', () => bakeStaleLiveSources(fixContext));
+      if (baked > 0) addLog(`Baked ${baked} live source(s) before export.`, 'info');
       const res = await withBusy(`Building '${req.pack_name}'...`, () =>
         tauriInvoke<ExportResult>('export_pack', {
           request: {
             ...req,
-            items,
+            items: itemsRef.current,
             tattoos,
             project_name: projectMeta.name || undefined,
             project_author: projectMeta.author || undefined,
