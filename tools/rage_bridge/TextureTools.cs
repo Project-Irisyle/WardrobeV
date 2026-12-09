@@ -218,9 +218,14 @@ public static class TextureTools
         return new TextureOpResponse { OutputPath = output, Textures = rebuilt.Select(Info).ToList() };
     }
 
-    /// <summary>Load a PNG/JPG/BMP/TGA file to RGBA8.</summary>
+    /// <summary>Load a PNG/JPG/BMP/TGA/DDS file to RGBA8.</summary>
     public static Rgba LoadImage(string path)
     {
+        if (IsDds(path))
+        {
+            var dds = LoadDds(path);
+            return Decode(dds) ?? throw new Exception($"Cannot decode {Path.GetFileName(path)} ({dds.Format})");
+        }
         using var fs = File.OpenRead(path);
         var img = ImageResult.FromStream(fs, StbImageSharp.ColorComponents.RedGreenBlueAlpha);
         return new Rgba(img.Data, img.Width, img.Height);
@@ -232,6 +237,21 @@ public static class TextureTools
     /// </summary>
     public static TextureOpResponse ImageToYtd(string imagePath, string output, string textureName, string formatHint, int maxDim)
     {
+        // A DDS that is already game-ready (power-of-two, mipmapped, within maxDim) goes in
+        // as it is, keeping the compression and mipmaps it was authored with.
+        if (IsDds(imagePath))
+        {
+            var dds = LoadDds(imagePath);
+            bool pow2 = IsPow2(dds.Width) && IsPow2(dds.Height);
+            if (pow2 && dds.Levels > 1 && (maxDim <= 0 || Math.Max(dds.Width, dds.Height) <= maxDim))
+            {
+                dds.Name = textureName;
+                dds.NameHash = JenkHash.GenHash(textureName.ToLowerInvariant());
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
+                File.WriteAllBytes(output, SaveYtd(new List<Texture> { dds }));
+                return new TextureOpResponse { OutputPath = output, Textures = new() { Info(dds) } };
+            }
+        }
         var img = LoadImage(imagePath);
         int w = CeilPow2(img.Width), h = CeilPow2(img.Height);
         while (w > maxDim || h > maxDim) { w = Math.Max(4, w / 2); h = Math.Max(4, h / 2); }
@@ -241,6 +261,22 @@ public static class TextureTools
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
         File.WriteAllBytes(output, SaveYtd(new List<Texture> { tex }));
         return new TextureOpResponse { OutputPath = output, Textures = new() { Info(tex) } };
+    }
+
+    private static bool IsDds(string path) => path.EndsWith(".dds", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsPow2(int v) => v > 0 && (v & (v - 1)) == 0;
+
+    private static Texture LoadDds(string path)
+    {
+        try
+        {
+            return DDSIO.GetTexture(File.ReadAllBytes(path));
+        }
+        catch (Exception e)
+        {
+            throw new Exception($"{Path.GetFileName(path)} is not a DDS format GTA V supports ({e.Message})");
+        }
     }
 
     private static int CeilPow2(int v)
