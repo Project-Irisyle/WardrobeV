@@ -7,6 +7,7 @@ import { DrawableList, FilterMode, SelectMode } from './components/DrawableList'
 import { ResizeHandle, usePaneSize } from './components/Resizable';
 import { StatusBar } from './components/StatusBar';
 import { InspectorPanel } from './components/InspectorPanel';
+import { BulkEditPanel } from './components/BulkEditPanel';
 import { ConsoleLog, LogEntry } from './components/ConsoleLog';
 import { ExportModal } from './components/ExportModal';
 import { JoaatModal } from './components/JoaatModal';
@@ -1029,6 +1030,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
     addLog(`Removed ${ids.size} drawable(s) from the project.`, 'info');
   };
 
+  const bulkItems = selectedIds.size > 1 ? items.filter((i) => selectedIds.has(i.id)) : [];
   const viewportDocked = is3DPreviewOpen && !is3DPreviewPoppedOut;
   const [listWidth, viewWidth] = fitPanes(windowSize.w, listPane.size, viewportDocked ? viewPane.size : 0);
   const logHeight = Math.max(48, Math.min(logPane.size, windowSize.h - 320));
@@ -1159,6 +1161,19 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
         <ResizeHandle axis="x" size={listWidth} onResize={listPane.setSize} onReset={listPane.reset} />
 
         <div className="flex-1 min-w-0 h-full">
+          {bulkItems.length > 1 ? (
+            <BulkEditPanel
+              items={bulkItems}
+              fixContext={fixContext}
+              onRemove={handleRemoveSelected}
+              onFocusItem={(item) => {
+                setSelectedIds(new Set());
+                rangeAnchorRef.current = item.id;
+                handleSelectItem(item);
+              }}
+              onContextMenu={openContextMenu}
+            />
+          ) : (
           <InspectorPanel
             item={selectedItem}
             activeTextureIndex={activeTextureIndex}
@@ -1171,6 +1186,7 @@ export function MainWindow({ initialItems = [] }: { initialItems?: ClothItem[] }
             is3DPreviewOpen={is3DPreviewOpen}
             onToggle3DPreview={() => setIs3DPreviewOpen(!is3DPreviewOpen)}
           />
+          )}
         </div>
 
         {viewportDocked && (
