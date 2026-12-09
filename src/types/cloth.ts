@@ -135,7 +135,7 @@ export interface ClothTexture {
   source_path?: string | null;
   /** The user's name for this variant (editor only, not exported). */
   label?: string | null;
-  /** Linked .psd / .pdn: shown live in the 3D viewport, baked into `file` before export. */
+  /** Linked source file (.psd / .pdn / image): baked into `file` on request and before export. */
   live_source?: string | null;
   /** Change stamp of `live_source` when it was last baked. */
   live_baked_stamp?: number | null;
@@ -180,6 +180,8 @@ export interface ClothItem {
   render_flags: number;
   status: HealthStatus;
   findings: Finding[];
+  /** A .psd / .pdn / image shown on this drawable in the 3D viewport (preview only, never exported). */
+  preview_source?: string | null;
 }
 
 export interface ScanSummary {

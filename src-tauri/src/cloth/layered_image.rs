@@ -741,7 +741,7 @@ mod tests {
         let Ok(p) = std::env::var("WV_SAMPLE_BAKE") else { return };
         let out = std::env::temp_dir().join("wv_bake_test");
         let _ = fs::create_dir_all(&out);
-        let baked = super::super::textures::bake_layered_image(&p, None, "bc7", Some(&out)).unwrap();
+        let baked = super::super::textures::bake_source(&p, None, 2048, "bc7", Some(&out)).unwrap();
         println!("baked {} ({} bytes): {:?}", baked.path, baked.size_bytes, baked.textures);
         assert!(baked.size_bytes > 0);
     }

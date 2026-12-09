@@ -176,10 +176,23 @@ fn textures_and_images() -> Vec<&'static str> {
     exts
 }
 
-/// Native file picker. `kind`: "ydd", "ytd", "layered", "replace" (one .ytd) or "image".
+/// Native file picker. `kind`: "ydd", "ytd", "source" (one .psd / .pdn / image), "replace" (one
+/// .ytd or image) or "image".
 #[tauri::command]
 fn pick_files(kind: String) -> Vec<String> {
     let dialog = rfd::FileDialog::new();
+    if kind == "source" {
+        let mut all = vec!["psd", "psb", "pdn"];
+        all.extend_from_slice(textures::IMAGE_EXTENSIONS);
+        return dialog
+            .set_title("Choose a source file")
+            .add_filter("Source files", &all)
+            .add_filter("Layered images", &["psd", "psb", "pdn"])
+            .add_filter("Images", textures::IMAGE_EXTENSIONS)
+            .pick_file()
+            .map(|p| vec![p.to_string_lossy().to_string()])
+            .unwrap_or_default();
+    }
     if kind == "replace" {
         return dialog
             .set_title("Replace texture")
@@ -197,9 +210,6 @@ fn pick_files(kind: String) -> Vec<String> {
             .add_filter("Textures", &textures_and_images())
             .add_filter("Texture dictionaries", &["ytd"])
             .add_filter("Images", textures::IMAGE_EXTENSIONS),
-        "layered" => dialog
-            .set_title("Link a Photoshop or Paint.NET file")
-            .add_filter("Layered images", &["psd", "psb", "pdn"]),
         _ => dialog
             .set_title("Choose image")
             .add_filter("Images", &["png", "jpg", "jpeg", "bmp", "tga", "ytd"]),
@@ -361,18 +371,24 @@ async fn import_image_texture(
     .map_err(|e| format!("Task failed: {}", e))?
 }
 
-/// Change stamp of a live source file (changes whenever it is saved).
+/// Change stamp of a source file (changes whenever it is saved).
 #[tauri::command]
-fn layered_image_stamp(path: String) -> Result<u64, String> {
+fn source_file_stamp(path: String) -> Result<u64, String> {
     cloth::layered_image::stamp(Path::new(&path))
 }
 
-/// Flattened PSD / PDN as a PNG data URL, at most `max_dim` pixels on its longer side.
+/// Change stamps of several source files; null for one that can't be read.
 #[tauri::command]
-async fn layered_image_preview(path: String, max_dim: Option<u32>) -> Result<String, String> {
+fn source_file_stamps(paths: Vec<String>) -> Vec<Option<u64>> {
+    paths.iter().map(|p| cloth::layered_image::stamp(Path::new(p)).ok()).collect()
+}
+
+/// A flattened PSD / PDN or an image as a PNG data URL, at most `max_dim` pixels on its longer side.
+#[tauri::command]
+async fn source_file_preview(path: String, max_dim: Option<u32>) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         use base64::Engine;
-        let img = cloth::layered_image::decode_file(Path::new(&path))?;
+        let img = textures::decode_source(&path)?;
         let img = cloth::layered_image::downscale(img, max_dim.unwrap_or(2048));
         let png = cloth::layered_image::encode_png(&img)?;
         Ok(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
@@ -381,11 +397,12 @@ async fn layered_image_preview(path: String, max_dim: Option<u32>) -> Result<Str
     .map_err(|e| format!("Task failed: {}", e))?
 }
 
-/// Bake a live source into a new .ytd (keeping `original_path`'s texture setup when it is a .ytd).
+/// Bake a source file into a new .ytd (keeping `original_path`'s other maps when it is a .ytd).
 #[tauri::command]
-async fn bake_live_source(
+async fn bake_source_file(
     source: String,
     original_path: Option<String>,
+    max_dim: Option<u32>,
     format: Option<String>,
     project_dir: Option<String>,
 ) -> Result<(GeneratedTexture, u64), String> {
@@ -393,7 +410,8 @@ async fn bake_live_source(
         let stamp = cloth::layered_image::stamp(Path::new(&source))?;
         let cache = project_dir.map(|d| PathBuf::from(d).join("Cache").join("drawables"));
         let fmt = format.unwrap_or_else(|| "bc7".to_string());
-        let baked = textures::bake_layered_image(&source, original_path.as_deref(), &fmt, cache.as_deref())?;
+        let max = max_dim.unwrap_or(textures::MAX_RECOMMENDED_DIM);
+        let baked = textures::bake_source(&source, original_path.as_deref(), max, &fmt, cache.as_deref())?;
         Ok((baked, stamp))
     })
     .await
@@ -454,6 +472,9 @@ fn rewrite_project_paths(project: &mut Project, base: &Path, to_relative: bool) 
             if let Some(live) = &mut t.live_source {
                 *live = conv(live);
             }
+        }
+        if let Some(preview) = &mut item.preview_source {
+            *preview = conv(preview);
         }
     }
     for tat in &mut project.tattoos {
@@ -996,9 +1017,10 @@ pub fn run() {
             export_pack,
             analyze_texture_budgets,
             import_image_texture,
-            layered_image_stamp,
-            layered_image_preview,
-            bake_live_source,
+            source_file_stamp,
+            source_file_stamps,
+            source_file_preview,
+            bake_source_file,
             inspect_asset_file,
             get_base_ped_mesh,
             get_drawable_mesh,

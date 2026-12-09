@@ -3,7 +3,7 @@ import { ImageOff, Loader2 } from 'lucide-react';
 import { ClothTexture } from '../types/cloth';
 import { getThumbnail } from '../lib/thumbnails';
 import { useFileDrag } from '../lib/fileDrop';
-import { ImportProgress, isTextureFile } from '../lib/fixes';
+import { ImportProgress, LAYERED_FILE, isTextureFile } from '../lib/fixes';
 
 export const formatSize = (bytes: number) => {
   const mb = bytes / (1024 * 1024);
@@ -39,14 +39,16 @@ const Thumb: React.FC<{ tex: ClothTexture }> = ({ tex }) => {
 };
 
 /** What dropping files from Explorer on the list (or on one of its rows) does. */
-export type TextureDrop = { kind: 'replace' | 'live' | 'add'; label: string; paths: string[] };
+export type TextureDrop = { kind: 'replace' | 'link' | 'preview' | 'add'; label: string; paths: string[] };
 
 export function textureDropAction(paths: string[], row: ClothTexture | null): TextureDrop | null {
   const textures = paths.filter(isTextureFile);
-  const layered = paths.filter((p) => /\.(psd|psb|pdn)$/i.test(p));
+  const layered = paths.filter((p) => LAYERED_FILE.test(p));
   const letter = row?.texture_letter.toUpperCase();
   if (row && paths.length === 1 && textures.length === 1) return { kind: 'replace', label: `Replace ${letter}`, paths: textures };
-  if (row && paths.length === 1 && layered.length === 1) return { kind: 'live', label: `Live preview on ${letter}`, paths: layered };
+  if (row && paths.length === 1 && layered.length === 1) return { kind: 'link', label: `Link as source of ${letter}`, paths: layered };
+  // A PSD / PDN dropped beside the rows is shown on the 3D ped, linked to no texture.
+  if (!row && paths.length === 1 && layered.length === 1) return { kind: 'preview', label: 'Preview on the 3D ped', paths: layered };
   if (textures.length > 0)
     return { kind: 'add', label: `Add ${textures.length} texture${textures.length > 1 ? 's' : ''}`, paths: textures };
   return null;
@@ -338,7 +340,7 @@ export const TextureList: React.FC<TextureListProps> = ({
                 <div className="flex gap-2 text-[10px]">
                   {tex.live_source && (
                     <span className="text-sky-400 truncate" title={tex.live_source}>
-                      Live: {tex.live_source.split(/[\\/]/).pop()}
+                      Source: {tex.live_source.split(/[\\/]/).pop()}
                     </span>
                   )}
                   {tex.source_path && <span className="text-emerald-400/80 shrink-0">{tex.live_source ? 'Baked' : 'Optimised copy'}</span>}
@@ -372,7 +374,7 @@ export const TextureList: React.FC<TextureListProps> = ({
           )}
         </div>
       )}
-      {fileDrop?.action.kind === 'add' && (
+      {fileDrop && (fileDrop.action.kind === 'add' || fileDrop.action.kind === 'preview') && (
         <div className="sticky bottom-0 m-1 px-2 py-1.5 rounded border border-dashed border-[#3b82f6] bg-[#1d3557]/90 text-center text-[11px] text-white pointer-events-none">
           {fileDrop.action.label}
         </div>

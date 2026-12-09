@@ -24,7 +24,7 @@
   - Custom labels (for your own organization), component/prop slot, ped gender, slot index, and normal (`_u` / `_uni`) vs. skin (`_r` / `_whi`) body type.
   - Add, remove, and reorder textures (order automatically assigns letters `a`–`z`).
   - Import textures as `.ytd` files or as images (`.png`, `.jpg`, `.dds`, `.tga`, `.bmp`). Images are converted to a `.ytd` in the project's `Cache/` folder, using the default format and maximum size from Settings, with mipmaps. A DDS that is already power-of-two and mipmapped keeps its compression.
-  - Replace a texture from its right-click menu, or by dropping a file from Explorer onto its row (drop several to add them, or a `.psd` / `.pdn` to link it for live preview).
+  - Replace a texture from its right-click menu, or by dropping a file from Explorer onto its row (drop several to add them, or a `.psd` / `.pdn` onto a row to link it as that texture's source).
   - First-person alternate model support.
   - Game flags (`ePedCompFlags`), cloth/footstep audio, high-heel height, hair shrink, hair-under-prop scale, prop render flags (`PRF_ALPHA`, `PRF_DECAL`, `PRF_CUTOUT`), and raw expression modifiers.
 
@@ -32,7 +32,8 @@
 - Automatically detects slot collisions, missing or excess textures (>26), guessed gender, unrecognised filenames, missing files, oversized files (>16 MB FiveM streaming warning), missing mipmaps, and textures over 2048 px.
 - Every finding includes contextual **Fix** buttons, plus **Fix All** to automatically renumber collisions, trim excess textures, downscale oversized textures, and regenerate mipmaps.
 - **Non-destructive**: Optimized and converted textures are saved as new copies—your original files are never overwritten, and you can revert at any time.
-- **Live PSD / PDN preview**: Link a Photoshop (`.psd`) or Paint.NET (`.pdn`) file to a texture and the 3D viewport updates every time you save it. Linked files are baked into the `.ytd` (keeping its normal / specular maps) automatically before export. PSDs need *Maximize Compatibility* (the default).
+- **Linked source files**: Link a Photoshop (`.psd`), Paint.NET (`.pdn`) or image file to a texture and bake it into the `.ytd` whenever you like, keeping its normal / specular maps. Changed sources are always baked before export. PSDs need *Maximize Compatibility* (the default).
+- **3D preview file**: Show a `.psd`, `.pdn` or image on a drawable in the 3D viewport without linking it to any texture (**3D Preview** under the texture list, or drop a PSD / PDN beside the rows). It reloads each time you save it, so one PSD holding every colour variant can be previewed by toggling its layers.
 
 ### Tattoos & Badges
 - Import PNG, JPG, BMP, TGA, or `.ytd` designs.

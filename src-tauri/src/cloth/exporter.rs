@@ -441,6 +441,7 @@ pub fn build_fivem_recovery_project(request: &ExportRequest, plan: &PackPlan) ->
                 render_flags: d.render_flags,
                 status: HealthStatus::Ready,
                 findings: Vec::new(),
+                preview_source: orig.and_then(|o| o.preview_source.clone()),
             });
         }
     }

@@ -319,6 +319,7 @@ pub fn convert_grzy_project(grzy_json_path: &Path, new_root_dir: &Path) -> Resul
                 render_flags: if d.is_prop { render_flags_from_grzy(d.render_flag.as_deref()) } else { 0 },
                 status: HealthStatus::Ready,
                 findings: Vec::new(),
+                preview_source: None,
             };
             item.rebuild_names();
             items.push(item);

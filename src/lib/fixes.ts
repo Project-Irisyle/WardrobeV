@@ -103,6 +103,10 @@ const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 export const IMAGE_FILE = /\.(png|jpe?g|dds|tga|bmp)$/i;
 /** A .ytd or an importable image. */
 export const isTextureFile = (path: string) => /\.ytd$/i.test(path) || IMAGE_FILE.test(path);
+/** Photoshop / Paint.NET files. */
+export const LAYERED_FILE = /\.(psd|psb|pdn)$/i;
+/** Files that can be linked as a texture's source or previewed on the 3D ped. */
+export const isSourceFile = (path: string) => LAYERED_FILE.test(path) || IMAGE_FILE.test(path);
 
 /**
  * Turn picked or dropped files into .ytd paths: a .ytd is used as it is, and an image is
@@ -178,7 +182,7 @@ export async function addTexturesTo(ctx: FixContext, itemId: string, picked?: st
 /**
  * Swap the file behind one texture variant for another .ytd or image (picked by the user
  * when `newPath` is not given; images are converted first). The variant keeps its letter,
- * name and place in the list; its optimised copy and live source belong to the old file,
+ * name and place in the list; its optimised copy and source file belong to the old file,
  * so both are dropped.
  */
 export async function replaceTexture(ctx: FixContext, itemId: string, oldPath: string, newPath?: string) {
@@ -232,20 +236,30 @@ export async function replaceTexture(ctx: FixContext, itemId: string, oldPath: s
   if (letter) ctx.log(`Replaced texture ${letter} with ${fileName(picked)}`, 'success');
 }
 
-/** Link a .psd / .pdn to a texture (picked by the user when `picked` is not given) for live preview and baking. */
-export async function linkLiveSource(ctx: FixContext, itemId: string, texturePath: string, picked?: string) {
-  const source = picked ?? (await tauriInvoke<string[]>('pick_files', { kind: 'layered' }))[0];
+/**
+ * Link a source file (.psd / .pdn / image, picked by the user when `picked` is not given) to a
+ * texture. It is baked into the texture on request, when it is saved (per the settings) and
+ * before export.
+ */
+export async function linkSourceFile(ctx: FixContext, itemId: string, texturePath: string, picked?: string) {
+  const source = picked ?? (await tauriInvoke<string[]>('pick_files', { kind: 'source' }))[0];
   if (!source) return;
+  if (!isSourceFile(source)) throw new Error(`${fileName(source)} is not a .psd, .pdn or image file.`);
+  let letter = '';
   await ctx.commit((items) =>
     updateItem(items, itemId, (i) => ({
       ...i,
-      textures: i.textures.map((t) => (t.file.path === texturePath ? { ...t, live_source: source, live_baked_stamp: null } : t)),
+      textures: i.textures.map((t) => {
+        if (t.file.path !== texturePath) return t;
+        letter = t.texture_letter.toUpperCase();
+        return { ...t, live_source: source, live_baked_stamp: null };
+      }),
     }))
   );
-  ctx.log(`Linked ${source.split(/[\\/]/).pop()}: the 3D viewport shows it live, and it is baked into the texture on export.`, 'success');
+  if (letter) ctx.log(`Linked ${fileName(source)} to texture ${letter}. Bake it from the Source menu; it is also baked before export.`, 'success');
 }
 
-export async function unlinkLiveSource(ctx: FixContext, itemId: string, texturePath: string) {
+export async function unlinkSourceFile(ctx: FixContext, itemId: string, texturePath: string) {
   await ctx.commit((items) =>
     updateItem(items, itemId, (i) => ({
       ...i,
@@ -254,17 +268,18 @@ export async function unlinkLiveSource(ctx: FixContext, itemId: string, textureP
   );
 }
 
-/** Bake a texture's live source into a new .ytd; returns an update to commit. */
-export async function bakeLiveSource(ctx: FixContext, itemId: string, texturePath: string) {
+/** Bake a texture's source file into a new .ytd; returns an update to commit. */
+export async function bakeSourceFile(ctx: FixContext, itemId: string, texturePath: string) {
   const tex = ctx.getItems().find((i) => i.id === itemId)?.textures.find((t) => t.file.path === texturePath);
-  if (!tex?.live_source) throw new Error('This texture has no linked PSD / PDN.');
-  const [gen, stamp] = await tauriInvoke<[GeneratedTexture, number]>('bake_live_source', {
+  if (!tex?.live_source) throw new Error('This texture has no linked source file.');
+  const [gen, stamp] = await tauriInvoke<[GeneratedTexture, number]>('bake_source_file', {
     source: tex.live_source,
     originalPath: tex.source_path ?? tex.file.path,
+    maxDim: ctx.maxDim ?? OPTIMISE_MAX_DIM,
     format: ctx.textureFormat ?? 'bc7',
     projectDir: ctx.projectDir ?? null,
   });
-  ctx.log(`Baked ${tex.live_source.split(/[\\/]/).pop()} into ${gen.path.split(/[\\/]/).pop()}`, 'success');
+  ctx.log(`Baked ${fileName(tex.live_source)} into texture ${tex.texture_letter.toUpperCase()} (${fileName(gen.path)})`, 'success');
   return (items: ClothItem[]) =>
     updateItem(items, itemId, (i) => {
       const next = withReplacedTexture(i, texturePath, gen);
@@ -272,23 +287,54 @@ export async function bakeLiveSource(ctx: FixContext, itemId: string, texturePat
     });
 }
 
-/** Bake every live source saved since its last bake (before an export). Returns how many were baked. */
-export async function bakeStaleLiveSources(ctx: FixContext): Promise<number> {
-  const linked = ctx.getItems().flatMap((i) => i.textures.filter((t) => t.live_source).map((t) => ({ id: i.id, tex: t })));
+/** A texture whose linked source file has been saved since it was last baked. */
+export interface StaleSource {
+  itemId: string;
+  texturePath: string;
+  source: string;
+  stamp: number;
+}
+
+/** Textures whose source file changed since their last bake (missing files are skipped). */
+export async function findStaleSources(items: ClothItem[]): Promise<StaleSource[]> {
+  const linked = items.flatMap((i) => i.textures.filter((t) => t.live_source).map((t) => ({ itemId: i.id, tex: t })));
+  if (linked.length === 0) return [];
+  const stamps = await tauriInvoke<(number | null)[]>('source_file_stamps', { paths: linked.map((l) => l.tex.live_source) });
+  return linked.flatMap(({ itemId, tex }, k) => {
+    const stamp = stamps[k];
+    return stamp == null || stamp === tex.live_baked_stamp
+      ? []
+      : [{ itemId, texturePath: tex.file.path, source: tex.live_source!, stamp }];
+  });
+}
+
+/** Bake each texture in `stale`, one after another. Returns how many were baked. */
+export async function bakeSources(ctx: FixContext, stale: StaleSource[]): Promise<number> {
   let baked = 0;
-  for (const { id, tex } of linked) {
-    let stamp: number;
+  for (const s of stale) {
+    // The texture may have been baked, replaced or unlinked meanwhile.
+    const tex = ctx.getItems().find((i) => i.id === s.itemId)?.textures.find((t) => t.file.path === s.texturePath);
+    if (tex?.live_source !== s.source) continue;
     try {
-      stamp = await tauriInvoke<number>('layered_image_stamp', { path: tex.live_source });
+      await ctx.commit(await bakeSourceFile(ctx, s.itemId, s.texturePath));
+      baked++;
     } catch (err) {
-      ctx.log(`Live source missing, exporting the last baked texture: ${String(err)}`, 'warn');
-      continue;
+      ctx.log(`Could not bake ${fileName(s.source)}: ${String(err)}`, 'error');
     }
-    if (stamp === tex.live_baked_stamp) continue;
-    await ctx.commit(await bakeLiveSource(ctx, id, tex.file.path));
-    baked++;
   }
   return baked;
+}
+
+/**
+ * Show a .psd / .pdn / image on a drawable in the 3D viewport (picked by the user when `picked`
+ * is undefined; null stops the preview). It is not linked to any texture and never exported.
+ */
+export async function setPreviewSource(ctx: FixContext, itemId: string, picked?: string | null) {
+  const source = picked === undefined ? (await tauriInvoke<string[]>('pick_files', { kind: 'source' }))[0] : picked;
+  if (source === undefined) return;
+  if (source && !isSourceFile(source)) throw new Error(`${fileName(source)} is not a .psd, .pdn or image file.`);
+  await ctx.commit((items) => updateItem(items, itemId, (i) => ({ ...i, preview_source: source })));
+  if (source) ctx.log(`Previewing ${fileName(source)} on the 3D ped. It updates each time you save it.`, 'success');
 }
 
 /** Use the original file again for a texture that points at an optimised or converted copy. */

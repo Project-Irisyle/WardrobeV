@@ -370,6 +370,7 @@ impl ClothScanner {
                 render_flags: 0,
                 status: HealthStatus::Ready,
                 findings,
+                preview_source: None,
             });
         }
 

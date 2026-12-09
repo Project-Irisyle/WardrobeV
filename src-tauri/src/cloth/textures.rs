@@ -331,30 +331,51 @@ fn decode_image(path: &str) -> Result<super::layered_image::Image, String> {
     Ok(super::layered_image::Image { width: img.width(), height: img.height(), rgba: img.into_raw() })
 }
 
-/// Bake a PSD / PDN live source into a new .ytd. With an existing `.ytd` to replace, its
-/// texture name, compression family, size limit and secondary maps (normal, specular...)
-/// are kept; otherwise a new diffuse dictionary is built.
-pub fn bake_layered_image(
+/// Pixels of a source file: the flattened image of a .psd / .pdn, or an image (a .dds, and
+/// anything the image crate can't read, is decoded by the bridge).
+pub fn decode_source(path: &str) -> Result<super::layered_image::Image, String> {
+    if super::layered_image::is_layered_image(path) {
+        return super::layered_image::decode_file(Path::new(path));
+    }
+    if !path.to_ascii_lowercase().ends_with(".dds") {
+        if let Ok(img) = decode_image(path) {
+            return Ok(img);
+        }
+    }
+    let stem = Path::new(path).file_stem().and_then(|s| s.to_str()).unwrap_or("source");
+    let png = unique_name(stem, "png");
+    let png_s = png.to_string_lossy().to_string();
+    let decoded = op(&["image-to-png", path, &png_s]).and_then(|_| decode_image(&png_s));
+    let _ = fs::remove_file(&png);
+    decoded
+}
+
+/// Bake a source file (.psd / .pdn / image) into a new .ytd, at most `max_dim` pixels on a
+/// side. With an existing `.ytd` to replace, its texture name and secondary maps (normal,
+/// specular...) are kept and only the diffuse is re-encoded; otherwise a new diffuse
+/// dictionary is built.
+pub fn bake_source(
     source: &str,
     original_ytd: Option<&str>,
+    max_dim: u32,
     format: &str,
     cache_dir: Option<&Path>,
 ) -> Result<GeneratedTexture, String> {
-    let img = super::layered_image::decode_file(Path::new(source))?;
+    let img = decode_source(source)?;
 
     let base = original_ytd.unwrap_or(source);
     let stem = Path::new(base).file_stem().and_then(|s| s.to_str()).unwrap_or("texture");
     let out = match cache_dir {
-        Some(dir) => unique_name_in(dir, stem, "live", "ytd"),
-        None => unique_name(&format!("{}_live", stem), "ytd"),
+        Some(dir) => unique_name_in(dir, stem, "baked", "ytd"),
+        None => unique_name(&format!("{}_baked", stem), "ytd"),
     };
     let out_s = out.to_string_lossy().to_string();
     let mut image = Some(img);
     if let Some(ytd) = original_ytd.filter(|p| p.to_ascii_lowercase().ends_with(".ytd") && Path::new(p).is_file()) {
-        // Replace the diffuse texture at its current size limit; keep every other map as it is.
+        // Replace the diffuse texture; keep every other map as it is.
         let result = rebuild_ytd(ytd, &out, |t| match (t.diffuse, image.take()) {
             (true, Some(img)) => {
-                let (width, height) = super::fast_dds::target_size(img.width, img.height, t.width.max(t.height).max(4));
+                let (width, height) = super::fast_dds::target_size(img.width, img.height, max_dim.max(4));
                 Ok(Step::Encode { pixels: Some(img), width, height, format: format.to_string() })
             }
             (_, img) => {
@@ -370,7 +391,7 @@ pub fn bake_layered_image(
         }
     }
     let img = image.ok_or("The image was already used")?;
-    ytd_from_image(&img, "diffuse", MAX_RECOMMENDED_DIM, format, &out_s)
+    ytd_from_image(&img, "diffuse", max_dim, format, &out_s)
 }
 
 pub fn inspect(path: &str) -> Result<Vec<TextureInfo>, String> {

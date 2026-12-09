@@ -260,7 +260,9 @@ pub struct ClothTexture {
     /// The user's name for this texture variant (shown in the editor only, not exported).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
-    /// A linked .psd / .pdn shown live in the 3D viewport and baked into `file` on export.
+    /// The linked source file (.psd / .pdn / image). It is baked into `file` on request and
+    /// before export.
+    /// The field keeps its old name so existing projects still load.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live_source: Option<String>,
     /// `layered_image::stamp` of `live_source` when it was last baked.
@@ -313,6 +315,10 @@ pub struct ClothItem {
     pub status: HealthStatus,
     #[serde(default)]
     pub findings: Vec<Finding>,
+    /// A .psd / .pdn / image painted on this drawable in the 3D viewport, whatever texture is
+    /// selected. Preview only: never baked or exported.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_source: Option<String>,
 }
 
 pub const MAX_TEXTURES_PER_DRAWABLE: usize = 26;
@@ -583,6 +589,7 @@ pub fn test_item(path: &str, gender: PedGender, slot: ComponentSlot, index: u32,
         render_flags: 0,
         status: HealthStatus::Ready,
         findings: vec![],
+        preview_source: None,
     }
 }
 

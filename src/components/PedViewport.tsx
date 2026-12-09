@@ -41,7 +41,7 @@ interface PedViewportProps {
   isNativeWindow?: boolean;
   onTogglePopOut: () => void;
   onClose?: () => void;
-  /** PNG data URL painted onto the clothing mesh instead of its own texture (live preview). */
+  /** PNG data URL painted onto the clothing mesh instead of its own texture (3D preview file). */
   clothingTextureOverride?: string | null;
   /** Hide the title bar's dock / gender controls (when embedded in another tool). */
   compact?: boolean;
@@ -198,8 +198,8 @@ export const PedViewport: React.FC<PedViewportProps> = ({
   // Live-preview texture (painted over the clothing mesh when set).
   const overrideTexRef = useRef<THREE.Texture | null>(null);
 
-  // A texture linked to a .psd / .pdn shows that file, reloaded whenever it is saved.
-  const liveSource = (selectedItem?.textures[selectedTextureIndex] ?? selectedItem?.textures[0])?.live_source ?? null;
+  // The drawable's 3D preview file (.psd / .pdn / image), reloaded whenever it is saved.
+  const liveSource = selectedItem?.preview_source ?? null;
   const [liveOverride, setLiveOverride] = useState<string | null>(null);
   const [liveError, setLiveError] = useState<string | null>(null);
   useEffect(() => {
@@ -213,10 +213,10 @@ export const PedViewport: React.FC<PedViewportProps> = ({
       if (loading) return;
       loading = true;
       try {
-        const stamp = await tauriInvoke<number>('layered_image_stamp', { path: liveSource });
+        const stamp = await tauriInvoke<number>('source_file_stamp', { path: liveSource });
         if (stamp === last) return;
         last = stamp; // a file that fails to decode is retried on its next save
-        const url = await tauriInvoke<string>('layered_image_preview', { path: liveSource, maxDim: 2048 });
+        const url = await tauriInvoke<string>('source_file_preview', { path: liveSource, maxDim: 2048 });
         if (!alive) return;
         setLiveOverride(url);
         setLiveError(null);
@@ -988,7 +988,7 @@ export const PedViewport: React.FC<PedViewportProps> = ({
       const mesh = child as THREE.Mesh;
       const mat = mesh.material as THREE.MeshStandardMaterial;
       if (mat) {
-        // The live preview wins over the file's own texture.
+        // The preview file wins over the file's own texture.
         const clothTex = overrideTexRef.current ?? clothingTexturesRef.current.get(idx) ?? null;
         if (showTextures && clothTex) {
           mat.map = clothTex;
@@ -1018,7 +1018,7 @@ export const PedViewport: React.FC<PedViewportProps> = ({
     });
   }, [showTextures, selectedGender]);
 
-  // Live preview: swap the clothing texture without reloading the mesh.
+  // Preview file: swap the clothing texture without reloading the mesh.
   useEffect(() => {
     const applyMap = (tex: THREE.Texture | null) => {
       clothingGroupRef.current.children.forEach((child, idx) => {
@@ -1619,7 +1619,7 @@ export const PedViewport: React.FC<PedViewportProps> = ({
                   className={`block text-[10px] truncate max-w-[180px] ${liveError ? 'text-red-400' : 'text-sky-400'}`}
                   title={liveError ?? liveSource}
                 >
-                  {liveError ? 'Live source error' : `Live: ${liveSource.split(/[\\/]/).pop()}`}
+                  {liveError ? 'Preview file error' : `Preview: ${liveSource.split(/[\\/]/).pop()}`}
                 </span>
               )}
             </div>

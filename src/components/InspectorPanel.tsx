@@ -20,6 +20,7 @@ import {
   ChevronUp,
   Copy,
   Eye,
+  EyeOff,
   FileText,
   FolderOpen,
   Glasses,
@@ -44,14 +45,15 @@ import {
   FixContext,
   ImportProgress,
   addTexturesTo,
-  bakeLiveSource,
+  bakeSourceFile,
   convertTextureFormat,
   fixesFor,
-  linkLiveSource,
+  linkSourceFile,
   optimiseTexture,
   replaceTexture,
   revertTexture,
-  unlinkLiveSource,
+  setPreviewSource,
+  unlinkSourceFile,
 } from '../lib/fixes';
 import { ContextMenuEntry } from './ContextMenu';
 
@@ -370,21 +372,23 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     } else if (tex && drop.kind === 'replace') {
       selectTextures(new Set([index!]), index!);
       replace(tex.file.path, drop.paths[0]);
-    } else if (tex && drop.kind === 'live') {
+    } else if (tex && drop.kind === 'link') {
       selectTextures(new Set([index!]), index!);
-      run('link', () => linkLiveSource(fixContext, item.id, tex.file.path, drop.paths[0]));
+      run('link', () => linkSourceFile(fixContext, item.id, tex.file.path, drop.paths[0]));
+    } else if (drop.kind === 'preview') {
+      run('preview', () => setPreviewSource(fixContext, item.id, drop.paths[0]));
     }
   };
 
-  /** Link / bake / unlink entries for a texture's PSD or PDN live source. */
-  const liveEntries = (tex: ClothItem['textures'][number]): ContextMenuEntry[] =>
+  /** Link / bake / unlink entries for a texture's source file. */
+  const sourceEntries = (tex: ClothItem['textures'][number]): ContextMenuEntry[] =>
     tex.live_source
       ? [
           {
-            label: 'Bake Live Source Now',
+            label: `Bake ${tex.live_source.split(/[\\/]/).pop()} Now`,
             icon: <Layers className="w-3.5 h-3.5" />,
             disabled: busy !== null,
-            onClick: () => forTextures('bake', [tex.file.path], async (p) => fixContext.commit(await bakeLiveSource(fixContext, item.id, p))),
+            onClick: () => forTextures('bake', [tex.file.path], async (p) => fixContext.commit(await bakeSourceFile(fixContext, item.id, p))),
           },
           {
             label: `Open ${tex.live_source.split(/[\\/]/).pop()} Location`,
@@ -392,25 +396,37 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             onClick: () => onRevealPath?.(tex.live_source!),
           },
           {
-            label: 'Link a Different PSD / PDN...',
+            label: 'Link a Different Source File...',
             icon: <Link2 className="w-3.5 h-3.5" />,
             disabled: busy !== null,
-            onClick: () => run('link', () => linkLiveSource(fixContext, item.id, tex.file.path)),
+            onClick: () => run('link', () => linkSourceFile(fixContext, item.id, tex.file.path)),
           },
           {
-            label: 'Unlink Live Source',
+            label: 'Unlink Source File',
             icon: <Unlink className="w-3.5 h-3.5" />,
-            onClick: () => run('unlink', () => unlinkLiveSource(fixContext, item.id, tex.file.path)),
+            onClick: () => run('unlink', () => unlinkSourceFile(fixContext, item.id, tex.file.path)),
           },
         ]
       : [
           {
-            label: 'Link PSD / PDN for Live Preview...',
+            label: 'Link Source File (PSD / PDN / Image)...',
             icon: <Link2 className="w-3.5 h-3.5" />,
             disabled: busy !== null,
-            onClick: () => run('link', () => linkLiveSource(fixContext, item.id, tex.file.path)),
+            onClick: () => run('link', () => linkSourceFile(fixContext, item.id, tex.file.path)),
           },
         ];
+
+  /** The drawable's 3D preview file (not tied to a texture). */
+  const previewName = item.preview_source?.split(/[\\/]/).pop() ?? null;
+  const pickPreview = () => run('preview', () => setPreviewSource(fixContext, item.id));
+  const stopPreview = () => run('preview', () => setPreviewSource(fixContext, item.id, null));
+  const previewEntries: ContextMenuEntry[] = item.preview_source
+    ? [
+        { label: 'Preview a Different File...', icon: <Eye className="w-3.5 h-3.5" />, onClick: pickPreview },
+        { label: `Open ${previewName} Location`, icon: <FolderOpen className="w-3.5 h-3.5" />, onClick: () => onRevealPath?.(item.preview_source!) },
+        { label: 'Stop 3D Preview', icon: <EyeOff className="w-3.5 h-3.5" />, onClick: stopPreview },
+      ]
+    : [];
 
   const openMenu = (e: React.MouseEvent<HTMLElement>, entries: ContextMenuEntry[]) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -442,7 +458,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       },
       { label: 'Preview on 3D Ped', icon: <Eye className="w-3.5 h-3.5" />, onClick: () => onSelectTexture(i) },
       'separator',
-      ...liveEntries(tex),
+      ...sourceEntries(tex),
       'separator',
       {
         label: `Optimise${n} (${formatName}, max ${maxDim} px)`,
@@ -732,6 +748,19 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         onDropFiles={dropFiles}
         importing={importing}
       />
+      {item.preview_source && (
+        <div className="flex items-center gap-1.5 px-2 py-1 border-t border-[#2d2d32] text-[10px] bg-sky-500/5">
+          <Eye className="w-3 h-3 text-sky-400 shrink-0" />
+          <span className="text-[#a1a1aa] shrink-0">3D preview:</span>
+          <span className="text-sky-300 font-mono truncate" title={item.preview_source}>
+            {previewName}
+          </span>
+          <div className="flex-1" />
+          <button onClick={stopPreview} className="px-1.5 rounded text-[#a1a1aa] hover:text-white hover:bg-[#2c2c31] shrink-0" title="Stop the 3D preview">
+            Stop
+          </button>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-0.5 px-1.5 py-1 border-t border-[#2d2d32]">
         <FooterButton icon={<Plus className="w-3.5 h-3.5" />} label="Add" onClick={() => run('add', () => addTexturesTo(fixContext, item.id))} disabled={busy !== null} />
         <FooterButton
@@ -772,10 +801,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         />
         <FooterButton
           icon={busy?.startsWith('bake') ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Link2 className="w-3.5 h-3.5" />}
-          label="Live"
-          title="Link a Photoshop / Paint.NET file: the 3D viewport shows it as you save, and it is baked into the texture on export"
+          label="Source"
+          title="Link a .psd, .pdn or image to this texture and bake it into the texture when you choose (and before export)"
           disabled={!activeTex}
-          onClick={(e) => activeTex && openMenu(e, liveEntries(activeTex))}
+          onClick={(e) => activeTex && openMenu(e, sourceEntries(activeTex))}
+        />
+        <FooterButton
+          icon={<Eye className="w-3.5 h-3.5" />}
+          label="3D Preview"
+          title="Show a .psd, .pdn or image on this drawable in the 3D viewport, without linking it to a texture. It updates each time you save it."
+          onClick={(e) => (item.preview_source ? openMenu(e, previewEntries) : pickPreview())}
         />
         <div className="flex-1" />
         <FooterButton
