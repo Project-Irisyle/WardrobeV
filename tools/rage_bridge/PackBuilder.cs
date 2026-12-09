@@ -124,6 +124,9 @@ public static class PackBuilder
         var stream = Path.Combine(root, "stream");
         if (Directory.Exists(stream)) Directory.Delete(stream, true);
         Directory.CreateDirectory(stream);
+        // Left by older versions that could add the in-game clothing inspector.
+        var oldInspector = Path.Combine(root, "inspector");
+        if (File.Exists(Path.Combine(oldInspector, "client.lua"))) Directory.Delete(oldInspector, true);
         var metaFiles = new List<string>();
         var firstPersonAssets = new List<string>();
 
