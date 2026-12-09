@@ -4,13 +4,42 @@ All notable changes to WardrobeV are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [0.2.3] - 2026-12-09
+## [0.2.4] - 2026-12-09
+
+### Added
+
+- **Dummy slots.** A dummy drawable is an invisible placeholder that keeps its slot number taken in
+  the export, so the drawables after it keep their numbers; a dummy texture does the same for a
+  texture letter. Right-click a component or a drawable and choose *Add Dummy Slot* (it goes at
+  the end of the component), or use **Dummy** under a drawable's texture list. Placeholders in a
+  scanned folder or an imported FiveM resource are recognised, and grzyClothTool projects keep
+  their reserved drawables as dummy slots instead of dropping them.
+- **Duplicate to New Slot** in a drawable's right-click menu: a copy with the same model and
+  textures, added at the end of its component.
+- **Drag drawables to reorder them** within a component. They swap slot numbers among
+  themselves, and the export follows the new order.
+- **3D preview file**: show a `.psd`, `.pdn` or image on a drawable in the 3D viewport without
+  linking it to a texture (**3D Preview** under the texture list, or drop a PSD / PDN beside the
+  texture rows). It reloads each time you save it.
+- **Live previews on layered drawables**: each drawable in the Multi-Drawable Preview can show its
+  own preview file, from the eye button on its row.
+- **Update textures when their source file is saved**, with a new setting: Off, Ask (the
+  default) or On. Images imported as textures are linked as their source, so exporting over the
+  PNG updates the texture.
+
+### Changed
+
+- The texture *Live* menu is now **Source**: link a `.psd`, `.pdn` or image to a texture and bake
+  it in when you choose (and before export). A linked file no longer paints the 3D viewport; use
+  the 3D preview file for that. A bake now uses the maximum size from Settings rather than the
+  texture's current size.
+- The drawable list always shows each component in slot-number order.
 
 ### Fixed
 
 - The **Audio preset** field showed no options. It is now a dropdown of the known presets, grouped
-  by upper body, lower body and shoes, with a *Custom...* entry for any other name. This applies to
-  both the inspector and bulk edit.
+  by upper body, lower body and shoes, with a *Custom...* entry for any other name, in both the
+  inspector and bulk edit.
 
 ## [0.2.2] - 2026-12-09
 
@@ -119,7 +148,7 @@ All notable changes to WardrobeV are listed here. The format follows
 
 - First release.
 
-[0.2.3]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.2...v0.2.3
+[0.2.4]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.2...v0.2.4
 [0.2.2]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Project-Irisyle/WardrobeV/compare/v0.1.0...v0.2.0
