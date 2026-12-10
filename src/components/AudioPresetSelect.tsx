@@ -7,10 +7,14 @@ const inputCls =
 const CUSTOM = '__custom__';
 const MIXED = '__mixed__';
 
-const GROUPS: { label: string; prefix: string }[] = [
-  { label: 'Upper body', prefix: 'cloth_upper_' },
-  { label: 'Lower body', prefix: 'cloth_lower_' },
-  { label: 'Shoes', prefix: 'shoe_' },
+const GROUPS: { label: string; match: (a: string) => boolean }[] = [
+  { label: 'Upper body', match: (a) => a.startsWith('cloth_upper_') },
+  { label: 'Lower body', match: (a) => a.startsWith('cloth_lower_') },
+  { label: 'Shoes & footsteps', match: (a) => a.startsWith('shoe_') || a.startsWith('footsteps_') },
+  {
+    label: 'Gear & other',
+    match: (a) => a !== 'none' && !/^(cloth_upper_|cloth_lower_|shoe_|footsteps_)/.test(a),
+  },
 ];
 
 /**
@@ -27,7 +31,6 @@ export const AudioPresetSelect: React.FC<{ value: string | null; onChange: (v: s
   }, [value]);
 
   const selected = value === null && !custom ? MIXED : custom ? CUSTOM : (value as string);
-  const other = AUDIO_OPTIONS.filter((a) => a !== 'none' && !GROUPS.some((g) => a.startsWith(g.prefix)));
 
   const commitDraft = () => {
     const v = draft.trim();
@@ -53,18 +56,13 @@ export const AudioPresetSelect: React.FC<{ value: string | null; onChange: (v: s
         {value === null && <option value={MIXED}>Mixed</option>}
         <option value="none">none</option>
         {GROUPS.map((g) => (
-          <optgroup key={g.prefix} label={g.label}>
-            {AUDIO_OPTIONS.filter((a) => a.startsWith(g.prefix)).map((a) => (
+          <optgroup key={g.label} label={g.label}>
+            {AUDIO_OPTIONS.filter(g.match).map((a) => (
               <option key={a} value={a}>
                 {a}
               </option>
             ))}
           </optgroup>
-        ))}
-        {other.map((a) => (
-          <option key={a} value={a}>
-            {a}
-          </option>
         ))}
         <option value={CUSTOM}>Custom...</option>
       </select>
