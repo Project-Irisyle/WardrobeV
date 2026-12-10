@@ -6,6 +6,8 @@ All notable changes to WardrobeV are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-09
+
 ### Fixed
 
 - The audio preset dropdown now lists every preset the game has (67), including the cop belt,
